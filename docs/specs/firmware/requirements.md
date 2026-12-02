@@ -1,0 +1,82 @@
+# 韌體需求規格（requirements.md）
+
+- 負責人：黃羿齊（角色 C：韌體與 RTOS）
+- 依據：方案 3 執行計畫書、已繳交的專題提案（6 項功能）
+- 狀態：草案，待本人確認；「待決事項」需與組員討論後補齊
+- 格式：驗收條件採 EARS 寫法（WHEN／WHILE／IF … SHALL …），每一條對應至少一個測試
+
+## 名詞與狀態
+
+| 狀態 | 意義 |
+| --- | --- |
+| `IDLE` | 閒置：柵欄升起、警示關閉 |
+| `WARNING` | 列車接近：警示燈與警鈴啟動，計時中 |
+| `MONITOR` | 柵欄已放下，受困偵測開啟 |
+| `EMERGENCY` | 緊急：號誌轉紅，要求列車停車 |
+| `CROSSING` | 列車通過中，受困偵測關閉 |
+| `FAILSAFE` | 故障安全狀態 |
+
+號誌預設為綠燈；只有 `EMERGENCY` 與 `FAILSAFE` 為紅燈。
+
+## R1 列車偵測與警示
+- **R1.1** WHEN 狀態為 `IDLE` 且收到 `EV_IR_APPROACH`，系統 SHALL 進入 `WARNING`、啟動警示燈交替閃爍與警鈴，並開始警示計時。
+- **R1.2** WHILE 狀態為 `WARNING`、`MONITOR`、`EMERGENCY`、`CROSSING` 或 `FAILSAFE`，系統 SHALL 讓左右兩組警示燈以 `LAMP_PERIOD_MS` 交替閃爍並持續警鈴。
+- **R1.3** WHILE 狀態為 `IDLE`，系統 SHALL 關閉警示燈與警鈴。
+
+## R2 自動柵欄控制
+- **R2.1** WHEN 狀態為 `WARNING` 且警示計時達到 `WARNING_DELAY_MS`，系統 SHALL 放下柵欄（`GATE_DOWN_DEG`）並進入 `MONITOR`。
+- **R2.2** WHEN 狀態為 `CROSSING` 且收到 `EV_IR_EXIT`，系統 SHALL 升起柵欄（`GATE_UP_DEG`）、關閉警示並回到 `IDLE`。
+- **R2.3** 柵欄 SHALL 以平順方式移動（每 `GATE_STEP_MS` 移動 `GATE_STEP_DEG`），不得瞬間跳到目標角度。
+
+## R3 受困偵測與緊急停車
+- **R3.1** WHILE 狀態為 `MONITOR` 或 `EMERGENCY`，系統 SHALL 以每筆 ToF 讀值判斷受困：連續 `OBSTACLE_CONFIRM_N` 筆讀值小於 `OBSTACLE_THRESHOLD_MM` 時產生 `EV_OBSTACLE`。
+- **R3.2** WHEN 狀態為 `MONITOR` 且收到 `EV_OBSTACLE`，系統 SHALL 進入 `EMERGENCY`、號誌轉紅並記錄事件。
+- **R3.3** WHEN 狀態為 `EMERGENCY`（由受困觸發）且連續 `OBSTACLE_CONFIRM_N` 筆讀值大於等於 `OBSTACLE_THRESHOLD_MM`，系統 SHALL 產生 `EV_CLEAR`、回到 `MONITOR` 並將號誌轉綠。
+- **R3.4** WHILE 狀態不是 `MONITOR` 或 `EMERGENCY`，系統 SHALL NOT 產生 `EV_OBSTACLE`；ToF 讀值仍用於 R5.1 的逾時偵測。
+- **R3.5** WHEN 狀態為 `MONITOR` 且收到 `EV_IR_ENTRY`，系統 SHALL 進入 `CROSSING` 並停止受困判定（避免把通過的列車誤判為受困車輛）。
+
+## R4 手動緊急按鈕
+- **R4.1** WHEN 實體緊急按鈕被按下（去彈跳後），且狀態不是 `FAILSAFE`，系統 SHALL 進入 `EMERGENCY`、號誌轉紅並記錄事件。
+- **R4.2** 按鈕觸發的緊急狀態 SHALL NOT 因 `EV_CLEAR` 自動解除；解除方式見待決事項 Q1。
+
+## R5 Fail-safe 保護
+- **R5.1** IF 超過 `TOF_TIMEOUT_MS` 未收到任何 ToF 讀值，系統 SHALL 產生 `EV_FAULT` 並進入 `FAILSAFE`。
+- **R5.2** IF 任一受監控的 task 超過 `TASK_HEARTBEAT_TIMEOUT_MS` 未回報心跳，系統 SHALL 停止餵硬體 watchdog，使系統在 `WATCHDOG_TIMEOUT_MS` 內重新啟動。
+- **R5.3** WHEN 系統因 watchdog 重新啟動，系統 SHALL 直接進入 `FAILSAFE`。
+- **R5.4** WHILE 狀態為 `FAILSAFE`，系統 SHALL 放下柵欄、持續警示、號誌為紅燈，且忽略所有事件；只能以重新上電解除（另見 Q3）。
+
+## R6 事件紀錄
+- **R6.1** WHEN 狀態改變，系統 SHALL 經序列埠送出 `STATE,<name>`，並經 MQTT 發布 `crossing/event`。
+- **R6.2** 系統 SHALL 每 1 秒經 MQTT 發布 `crossing/status`。
+- **R6.3** IF Wi-Fi 或 MQTT 無法連線，平交道功能（R1～R5）SHALL 不受影響。
+
+## R7 輸出同步
+- **R7.1** 所有對柵欄、警示燈、號誌、警鈴的輸出 SHALL 經由輸出層同時送往 `hw_io`（實體）與 `sim_link`（模擬器），使兩者一致。
+
+## R8 量測
+- **R8.1** WHEN 狀態機處理一個事件，系統 SHALL 送出 `EVT,<name>,<t_us>`，供計算反應時間。
+
+## 非功能需求
+- **N1** `src/core/` 的邏輯 SHALL 為純 C，可在電腦上編譯並以單元測試驗證。
+- **N2** ISR 中 SHALL NOT 執行阻塞操作；只能送出事件後返回。
+- **N3** CrossingTask SHALL 為最高優先權的應用 task。
+
+## 參數（初始值，實測後調整）
+
+| 參數 | 初始值 |
+| --- | --- |
+| `WARNING_DELAY_MS` | 3000 |
+| `LAMP_PERIOD_MS` | 500 |
+| `GATE_UP_DEG` / `GATE_DOWN_DEG` | 0 / 90 |
+| `GATE_STEP_MS` / `GATE_STEP_DEG` | 20 / 3 |
+| `OBSTACLE_THRESHOLD_MM` | 待實測（模擬器的道路寬度決定） |
+| `OBSTACLE_CONFIRM_N` | 3 |
+| `TOF_TIMEOUT_MS` | 500 |
+| `TASK_HEARTBEAT_TIMEOUT_MS` | 1000 |
+| `WATCHDOG_TIMEOUT_MS` | 2000 |
+
+## 待決事項
+- **Q1**：按鈕觸發的緊急狀態如何解除？（例如長按 2 秒）
+- **Q2**：狀態為 `EMERGENCY` 時收到 `EV_IR_ENTRY`（列車未及停車）要怎麼處理？
+- **Q3**：模擬器的「重設」按鈕是否需要能解除 `FAILSAFE`？若需要，協定要新增訊息。
+- **Q4**：是否要偵測紅外線光束長時間被遮斷（感測器卡住）？

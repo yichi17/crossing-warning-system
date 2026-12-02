@@ -1,0 +1,54 @@
+# 韌體實作任務（tasks.md）
+
+- 負責人：黃羿齊
+- 使用方式：Claude Code 一次只執行一項任務；每項完成後附上驗證指令與輸出，由我確認後勾選、commit，再 `/clear` 開始下一項
+- 標記：【電腦】= Claude Code 可自行驗證；【實機】= 需由我燒錄到 Pico 2 W 驗證；【人工】= 需與組員確認
+- 日期為建議值，對齊計畫書：12/6 兩兩串聯、12/13 全系統串聯、12/20 數據完成
+
+## 階段 0：專案基礎（12/1～12/2）
+
+- [ ] **T0 建立 repo 骨架** 【電腦】
+  - 內容：依 `design.md` 第 6 節與 `CLAUDE.md` 建立目錄、`.gitignore`（含 `build*/`）、`README.md`
+  - 驗證：`git status` 顯示預期檔案；目錄結構與 `design.md` 一致
+- [ ] **T1 共用介面草稿** 【人工】
+  - 內容：把 `design.md` 第 5 節寫成 `docs/protocol.md`、`firmware/include/events.h`、`event_bus.h`、`hw_io.h` 草稿，開 PR 請吳柏霖、戴卓彥審查
+  - 驗證：三人在 PR 上確認；確認前不得開始 T9 以後的任務
+- [ ] **T2 電腦端測試環境** 【電腦】
+  - 內容：`firmware/test/CMakeLists.txt`（Unity，FetchContent），加入一個必定通過的範例測試
+  - 驗證：`CLAUDE.md` 中的電腦端測試指令全部通過
+
+## 階段 1：core 純邏輯（12/3～12/5，皆【電腦】）
+
+- [ ] **T3 狀態機骨架**：`fsm_init`、`fsm_state_name`、IDLE → WARNING（R1.1）、`fsm_init(after_watchdog_reset=true)` 進入 FAILSAFE（R5.3）
+- [ ] **T4 警示計時**：`fsm_tick` 實作 WARNING → MONITOR（R2.1），含「時間未到不轉移」的測試
+- [ ] **T5 主要轉移**：MONITOR → EMERGENCY／CROSSING、EMERGENCY → MONITOR、CROSSING → IDLE（R2.2、R3.2、R3.3、R3.5）
+- [ ] **T6 按鈕與故障**：`EV_BUTTON`（R4.1、R4.2）、`EV_FAULT` 與 FAILSAFE 忽略所有事件（R5.1、R5.4）
+- [ ] **T7 obstacle_filter**：連續 N 筆判定、只在狀態改變時回報、門檻邊界值（R3.1、R3.3）
+- [ ] **T8 tof_monitor**：未開始前不逾時、剛好等於與超過逾時的邊界（R5.1）
+- 每項驗證：新增的測試先失敗、實作後全部通過；`design.md` 2.1 轉移表的每一列都有對應測試
+
+## 階段 2：韌體上板（12/5～12/9）
+
+- [ ] **T9 韌體建置骨架** 【電腦 + 實機】
+  - 內容：`firmware/CMakeLists.txt`、`FreeRTOSConfig.h`、一個讓板載 LED 閃爍的 task（Pico 2 W 的板載 LED 經 CYW43 控制）
+  - 驗證：【電腦】韌體編譯成功並產生 `crossing.uf2`；【實機】燒錄後 LED 閃爍
+- [ ] **T10 輸出層與替身** 【電腦】
+  - 內容：`out.c`；在吳柏霖的 `hw_io`、`sim_link` 完成前，先用只印 `LOG,` 的替身實作
+  - 驗證：韌體編譯成功
+- [ ] **T11 主要 tasks** 【電腦 + 實機】
+  - 內容：CrossingTask、ObstacleTask、GateTask、AlarmTask，以及 `event_bus` 實作
+  - 驗證：【實機】用序列埠終端機手動輸入 `IR,A,1`、`TOF,…`，觀察回傳的 `STATE`、`GATE`、`LAMP`、`SIG` 符合轉移表
+- [ ] **與吳柏霖串聯（12/6 前後）** 【人工 + 實機】：換上真正的 `hw_io`，確認實體柵欄、警示燈、號誌、警鈴、按鈕動作正確
+
+## 階段 3：安全與通訊（12/10～12/12）
+
+- [ ] **T12 SafetyTask 與 watchdog** 【電腦 + 實機】
+  - 驗證：【實機】停止送 `TOF` 後進入 FAILSAFE；故意讓一個 task 卡住後系統重啟並進入 FAILSAFE
+- [ ] **T13 CommTask（Wi-Fi + MQTT）** 【實機】
+  - 驗證：筆電上的 Mosquitto 收到 `crossing/event` 與每秒的 `crossing/status`；關掉手機熱點時平交道功能不受影響（R6.3）
+
+## 階段 4：整合與量測（12/13～12/20）
+
+- [ ] **全系統串聯（12/13）** 【人工 + 實機】：接上戴卓彥的模擬器，計畫書第七節的 4 個 Demo 情境全部通過
+- [ ] **T14 量測** 【實機】：警示啟動延遲、受困偵測反應時間、緊急事件搶占延遲，各至少 10 筆，存成 CSV
+- [ ] **T15 對照規格審查** 【電腦】：請 subagent 依 `requirements.md` 逐條檢查實作與測試，只回報影響正確性的缺漏
