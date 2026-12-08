@@ -12,7 +12,7 @@
   - 驗證：`git status` 顯示預期檔案；目錄結構與 `design.md` 一致
 - [ ] **T1 共用介面草稿** 【人工】
   - 內容：依執行計畫書第四節寫成 `docs/protocol.md`、`firmware/events.h`、`firmware/hw_io.h` 草稿，開 PR 請吳柏霖、戴卓彥審查
-  - 驗證：三人在 PR 上確認；確認前不得開始 T9 以後的任務
+  - 驗證：吳柏霖、戴卓彥以訊息確認，由我記錄在 PR 留言（日期、確認內容，可附截圖）；確認前不得開始 T9 以後的任務
 - [x] **T2 電腦端測試環境** 【電腦】
   - 內容：`firmware/test/CMakeLists.txt`（Unity，FetchContent），加入一個必定通過的範例測試
   - 驗證：`CLAUDE.md` 中的電腦端測試指令全部通過
