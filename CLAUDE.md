@@ -6,10 +6,11 @@
 - `firmware/`：Pico 2 W 韌體，C + Pico SDK + FreeRTOS-Kernel
   - `firmware/src/core/`：純 C 邏輯（狀態機、受困判定、逾時偵測），可在電腦上測試 — 黃羿齊
   - `firmware/src/rtos/`：FreeRTOS tasks、輸出層、safety、MQTT — 黃羿齊
-  - `firmware/src/io/`：`hw_io`、`sim_link` — 吳柏霖（不要修改）
+  - `firmware/hw_io.c`、`firmware/sim_link.c`／`.h`：吳柏霖（不要修改）
   - `firmware/test/`：電腦端單元測試
 - `simulator/`：電腦端模擬器（Python）— 戴卓彥（不要修改）
-- 共用介面（三人共同定案）：`docs/protocol.md`、`firmware/include/events.h`、`firmware/include/event_bus.h`、`firmware/include/hw_io.h`
+- 共用介面（三人共同定案）：`docs/protocol.md`、`firmware/events.h`、`firmware/hw_io.h`
+- 執行計畫書：`docs/plan/平交道安全警示系統執行計畫書.md`（三人的分工與介面以第四節為準；與 `design.md` 衝突時以計畫書為準）
 - 我的規格：`docs/specs/firmware/requirements.md`、`design.md`、`tasks.md`
 
 ## 指令

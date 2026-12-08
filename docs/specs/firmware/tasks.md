@@ -11,7 +11,7 @@
   - 內容：依 `design.md` 第 6 節與 `CLAUDE.md` 建立目錄、`.gitignore`（含 `build*/`）、`README.md`
   - 驗證：`git status` 顯示預期檔案；目錄結構與 `design.md` 一致
 - [ ] **T1 共用介面草稿** 【人工】
-  - 內容：把 `design.md` 第 5 節寫成 `docs/protocol.md`、`firmware/include/events.h`、`event_bus.h`、`hw_io.h` 草稿，開 PR 請吳柏霖、戴卓彥審查
+  - 內容：依執行計畫書第四節寫成 `docs/protocol.md`、`firmware/events.h`、`firmware/hw_io.h` 草稿，開 PR 請吳柏霖、戴卓彥審查
   - 驗證：三人在 PR 上確認；確認前不得開始 T9 以後的任務
 - [x] **T2 電腦端測試環境** 【電腦】
   - 內容：`firmware/test/CMakeLists.txt`（Unity，FetchContent），加入一個必定通過的範例測試
@@ -36,7 +36,7 @@
   - 內容：`out.c`；在吳柏霖的 `hw_io`、`sim_link` 完成前，先用只印 `LOG,` 的替身實作
   - 驗證：韌體編譯成功
 - [ ] **T11 主要 tasks** 【電腦 + 實機】
-  - 內容：CrossingTask、ObstacleTask、GateTask、AlarmTask，以及 `event_bus` 實作
+  - 內容：CrossingTask、ObstacleTask、GateTask、AlarmTask，以及 `event_post()`／`event_post_from_isr()` 實作
   - 驗證：【實機】用序列埠終端機手動輸入 `IR,A,1`、`TOF,…`，觀察回傳的 `STATE`、`GATE`、`LAMP`、`SIG` 符合轉移表
 - [ ] **與吳柏霖串聯（12/6 前後）** 【人工 + 實機】：換上真正的 `hw_io`，確認實體柵欄、警示燈、號誌、警鈴、按鈕動作正確
 
