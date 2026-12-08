@@ -13,7 +13,7 @@
 - [ ] **T1 共用介面草稿** 【人工】
   - 內容：把 `design.md` 第 5 節寫成 `docs/protocol.md`、`firmware/include/events.h`、`event_bus.h`、`hw_io.h` 草稿，開 PR 請吳柏霖、戴卓彥審查
   - 驗證：三人在 PR 上確認；確認前不得開始 T9 以後的任務
-- [ ] **T2 電腦端測試環境** 【電腦】
+- [x] **T2 電腦端測試環境** 【電腦】
   - 內容：`firmware/test/CMakeLists.txt`（Unity，FetchContent），加入一個必定通過的範例測試
   - 驗證：`CLAUDE.md` 中的電腦端測試指令全部通過
 

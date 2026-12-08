@@ -29,7 +29,7 @@ function(crossing_add_test name)
   add_executable(${name} ${CMAKE_CURRENT_SOURCE_DIR}/${name}.c ${CORE_SOURCES})
   target_include_directories(${name} PRIVATE
     ${FIRMWARE_DIR}/src/core
-    ${FIRMWARE_DIR}/include
+    ${FIRMWARE_DIR}             # 共用介面 events.h、hw_io.h
   )
   target_compile_options(${name} PRIVATE -Wall -Wextra -Wpedantic)
   target_link_libraries(${name} PRIVATE unity)
