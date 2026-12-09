@@ -10,6 +10,9 @@
 
 #include "hw_io.h" /* HW_GATE_UP_DEG、HW_GATE_DOWN_DEG（只用標準型別，不含 Pico SDK） */
 
+/* R2.1 警示計時 */
+#define WARNING_DELAY_MS 3000 /* WARNING 計時「達到」此時間即放下柵欄並進入 MONITOR */
+
 /* R2 柵欄角度 */
 #define GATE_UP_DEG   HW_GATE_UP_DEG   /* 升起 */
 #define GATE_DOWN_DEG HW_GATE_DOWN_DEG /* 放下 */

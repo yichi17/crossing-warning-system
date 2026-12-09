@@ -81,6 +81,27 @@ void fsm_handle_event(fsm_t *f, const event_t *ev, uint32_t now_ms, fsm_actions_
     }
 }
 
+void fsm_tick(fsm_t *f, uint32_t now_ms, fsm_actions_t *out)
+{
+    clear_actions(out);
+
+    switch (f->state) {
+    case ST_WARNING: {
+        /* R2.1「達到」即轉移；有號數差值處理溢位，now 早於 warn_start 時不提早放下柵欄 */
+        const int32_t elapsed = (int32_t)(now_ms - f->warn_start_ms);
+        if (elapsed >= (int32_t)WARNING_DELAY_MS) {
+            enter_state(f, ST_MONITOR, out);
+            set_gate(out, GATE_DOWN_DEG);
+            set_obstacle_check(out, true);
+        }
+        break;
+    }
+
+    default:
+        break;
+    }
+}
+
 const char *fsm_state_name(fsm_state_t s)
 {
     switch (s) {

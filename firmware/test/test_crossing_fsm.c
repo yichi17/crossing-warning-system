@@ -176,6 +176,141 @@ static void test_state_name_invalid_is_unknown(void)
     TEST_ASSERT_EQUAL_STRING("UNKNOWN", name);
 }
 
+/* ===== T4：警示計時 WARNING → MONITOR（R2.1） ===== */
+
+#define D ((uint32_t)WARNING_DELAY_MS)
+
+/* 在 start_ms 進入 WARNING */
+static void enter_warning(uint32_t start_ms)
+{
+    event_t e = ev(EV_IR_APPROACH);
+    fsm_handle_event(&f, &e, start_ms, &out);
+    TEST_ASSERT_EQUAL_INT(ST_WARNING, f.state);
+    fill_out_with_stale_values();
+}
+
+static void assert_entered_monitor(void)
+{
+    TEST_ASSERT_EQUAL_INT(ST_MONITOR, f.state);
+    TEST_ASSERT_TRUE(out.state_changed);
+    TEST_ASSERT_EQUAL_INT(ST_MONITOR, out.new_state);
+    TEST_ASSERT_TRUE(out.set_gate);
+    TEST_ASSERT_EQUAL_INT(GATE_DOWN_DEG, out.gate_deg);
+    TEST_ASSERT_TRUE(out.set_obstacle_check);
+    TEST_ASSERT_TRUE(out.obstacle_check_on);
+    TEST_ASSERT_FALSE_MESSAGE(out.set_alarm, "警示已開，不應再設定");
+    TEST_ASSERT_FALSE_MESSAGE(out.set_signal, "號誌不應改變");
+}
+
+/* T4-1. 時間未到不轉移 */
+static void test_tick_before_delay_stays_warning(void)
+{
+    enter_warning(1000);
+    fsm_tick(&f, 1000 + D - 1, &out);
+    TEST_ASSERT_EQUAL_INT(ST_WARNING, f.state);
+    assert_no_actions();
+}
+
+/* T4-2. 邊界：剛好達到 WARNING_DELAY_MS 即轉移，柵欄放下、受困偵測開 */
+static void test_tick_at_delay_enters_monitor(void)
+{
+    enter_warning(1000);
+    fsm_tick(&f, 1000 + D, &out);
+    assert_entered_monitor();
+}
+
+/* T4-3. tick 晚到仍會轉移 */
+static void test_late_tick_still_enters_monitor(void)
+{
+    enter_warning(1000);
+    fsm_tick(&f, 1000 + D + 500, &out);
+    assert_entered_monitor();
+}
+
+/* T4-4. 進入 MONITOR 後再 tick，不重複下令 */
+static void test_tick_in_monitor_does_nothing(void)
+{
+    enter_warning(1000);
+    fsm_tick(&f, 1000 + D, &out);
+    fill_out_with_stale_values();
+    fsm_tick(&f, 1000 + D + 20, &out);
+    TEST_ASSERT_EQUAL_INT(ST_MONITOR, f.state);
+    assert_no_actions();
+}
+
+/* T4-5. 每 20 ms tick 一次：只轉移一次，且發生在第一個達到 DELAY 的 tick */
+static void test_periodic_ticks_transition_once(void)
+{
+    const uint32_t start = 1000;
+    int            transitions = 0;
+    uint32_t       at = 0;
+    enter_warning(start);
+    for (uint32_t t = start; t <= start + D + 200; t += 20) {
+        fsm_tick(&f, t, &out);
+        if (out.state_changed) {
+            transitions++;
+            at = t;
+        }
+    }
+    TEST_ASSERT_EQUAL_INT(1, transitions);
+    TEST_ASSERT_EQUAL_UINT32(start + D, at); /* D 為 20 的倍數，剛好落在某個 tick */
+}
+
+/* T4-6. IDLE 時 tick 沒有任何動作 */
+static void test_tick_in_idle_does_nothing(void)
+{
+    fsm_tick(&f, 1000000, &out);
+    TEST_ASSERT_EQUAL_INT(ST_IDLE, f.state);
+    assert_no_actions();
+}
+
+/* T4-7. FAILSAFE 時 tick 沒有任何動作 */
+static void test_tick_in_failsafe_does_nothing(void)
+{
+    fsm_actions_t init_out;
+    fsm_init(&f, true, &init_out);
+    fsm_tick(&f, 1000000, &out);
+    TEST_ASSERT_EQUAL_INT(ST_FAILSAFE, f.state);
+    assert_no_actions();
+}
+
+/* T4-8. tick 先清除 out 中上一次留下的值 */
+static void test_tick_clears_stale_out(void)
+{
+    fsm_tick(&f, 0, &out); /* IDLE，不會轉移 */
+    assert_no_actions();
+}
+
+/* T4-9. uint32_t 溢位：跨過歸零仍正確 */
+static void test_tick_wraparound(void)
+{
+    const uint32_t start = 0xFFFFFFFFu - 999u; /* 歸零前 1000 ms */
+    enter_warning(start);
+    fsm_tick(&f, start + D - 1, &out);
+    TEST_ASSERT_EQUAL_INT(ST_WARNING, f.state);
+    fsm_tick(&f, start + D, &out);
+    assert_entered_monitor();
+}
+
+/* T4-10. now 早於 warn_start_ms：不轉移（不提早放下柵欄） */
+static void test_tick_with_earlier_now_stays_warning(void)
+{
+    enter_warning(5000);
+    fsm_tick(&f, 4990, &out);
+    TEST_ASSERT_EQUAL_INT(ST_WARNING, f.state);
+    assert_no_actions();
+}
+
+/* T4-11. 與 T3 結合：WARNING 期間重複的 EV_IR_APPROACH 不延後柵欄放下 */
+static void test_repeated_approach_does_not_delay_gate(void)
+{
+    enter_warning(1000);
+    event_t e = ev(EV_IR_APPROACH);
+    fsm_handle_event(&f, &e, 2500, &out);
+    fsm_tick(&f, 1000 + D, &out);
+    assert_entered_monitor();
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -190,5 +325,17 @@ int main(void)
     RUN_TEST(test_failsafe_ignores_approach);
     RUN_TEST(test_state_names_match_protocol);
     RUN_TEST(test_state_name_invalid_is_unknown);
+    /* T4 */
+    RUN_TEST(test_tick_before_delay_stays_warning);
+    RUN_TEST(test_tick_at_delay_enters_monitor);
+    RUN_TEST(test_late_tick_still_enters_monitor);
+    RUN_TEST(test_tick_in_monitor_does_nothing);
+    RUN_TEST(test_periodic_ticks_transition_once);
+    RUN_TEST(test_tick_in_idle_does_nothing);
+    RUN_TEST(test_tick_in_failsafe_does_nothing);
+    RUN_TEST(test_tick_clears_stale_out);
+    RUN_TEST(test_tick_wraparound);
+    RUN_TEST(test_tick_with_earlier_now_stays_warning);
+    RUN_TEST(test_repeated_approach_does_not_delay_gate);
     return UNITY_END();
 }

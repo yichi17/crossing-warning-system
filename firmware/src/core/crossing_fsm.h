@@ -39,6 +39,10 @@ void fsm_init(fsm_t *f, bool after_watchdog_reset, fsm_actions_t *out);
 /* 處理一個事件；out 先清為全 0，再填入此事件造成的動作。未列在轉移表的組合一律忽略。 */
 void fsm_handle_event(fsm_t *f, const event_t *ev, uint32_t now_ms, fsm_actions_t *out);
 
+/* 定期呼叫（CrossingTask 每一圈），處理與時間有關的轉移；out 先清為全 0。
+ * WARNING 計時「達到」WARNING_DELAY_MS → MONITOR、柵欄放下、受困偵測開（R2.1）。 */
+void fsm_tick(fsm_t *f, uint32_t now_ms, fsm_actions_t *out);
+
 /* 狀態名稱，與 docs/protocol.md 的 STATE 訊息一致；不合法的值回 "UNKNOWN"。 */
 const char *fsm_state_name(fsm_state_t s);
 
