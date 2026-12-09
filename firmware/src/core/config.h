@@ -11,4 +11,7 @@
 #define OBSTACLE_THRESHOLD_MM 500 /* 佔位值：待戴卓彥提供模擬器的道路寬度與無車／有車時的距離後調整 */
 #define OBSTACLE_CONFIRM_N    3   /* 連續幾筆讀值才確認受困／解除 */
 
+/* R5.1 ToF 讀值逾時 */
+#define TOF_TIMEOUT_MS 500 /* 距上一筆讀值「超過」此時間即逾時（剛好等於不算） */
+
 #endif /* CROSSING_CONFIG_H */

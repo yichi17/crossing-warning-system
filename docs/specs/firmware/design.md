@@ -83,9 +83,16 @@ obst_result_t obstacle_filter_update(obstacle_filter_t *f, uint16_t mm);  /* 只
 
 ```c
 typedef struct { uint32_t last_ms; bool started; } tof_monitor_t;
+void tof_monitor_reset(tof_monitor_t *m);                                /* 回到「尚未開始」 */
 void tof_monitor_feed(tof_monitor_t *m, uint32_t now_ms);
 bool tof_monitor_timed_out(const tof_monitor_t *m, uint32_t now_ms);     /* 超過 TOF_TIMEOUT_MS */
 ```
+
+- **超過才算逾時**：`(int32_t)(now_ms - last_ms) > TOF_TIMEOUT_MS`，剛好等於不算。
+- **以有號數差值比較**：`feed` 由 ObstacleTask 呼叫、`timed_out` 由 SafetyTask 呼叫。若 SafetyTask 先取得 `now_ms`，被較高優先權的 ObstacleTask 搶先 `feed` 了較新的時間，無號數相減會得到極大值而誤判逾時；有號數差值為負時視為未逾時。此寫法也能正確處理 `uint32_t` 毫秒計數約 49.7 天的溢位。
+- **不鎖住**：逾時後再收到讀值即恢復未逾時；進入 FAILSAFE 後不可解除（R5.4）由狀態機負責。
+- **限制：尚未開始前不逾時**：開機後收到第一筆讀值前一律回 `false`，避免模擬器尚未連上就進入 FAILSAFE。代價是若模擬器自始至終未連上，系統不會進入 FAILSAFE；Demo 時必定先接上模擬器，因此接受此限制。
+- 跨 task 共用時的臨界區保護屬 T12（SafetyTask）。
 
 ## 3. rtos/ task 設計
 

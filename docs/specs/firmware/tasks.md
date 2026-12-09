@@ -24,7 +24,7 @@
 - [ ] **T5 主要轉移**：MONITOR → EMERGENCY／CROSSING、EMERGENCY → MONITOR、CROSSING → IDLE（R2.2、R3.2、R3.3、R3.5）
 - [ ] **T6 按鈕與故障**：`EV_BUTTON`（R4.1、R4.2）、`EV_FAULT` 與 FAILSAFE 忽略所有事件（R5.1、R5.4）
 - [x] **T7 obstacle_filter**：連續 N 筆判定、只在狀態改變時回報、門檻邊界值（R3.1、R3.3）
-- [ ] **T8 tof_monitor**：未開始前不逾時、剛好等於與超過逾時的邊界（R5.1）
+- [x] **T8 tof_monitor**：未開始前不逾時、剛好等於與超過逾時的邊界（R5.1）
 - 每項驗證：新增的測試先失敗、實作後全部通過；`design.md` 2.1 轉移表的每一列都有對應測試
 
 ## 階段 2：韌體上板（12/5～12/9）
