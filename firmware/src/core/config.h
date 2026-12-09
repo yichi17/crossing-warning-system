@@ -7,6 +7,10 @@
 #ifndef CROSSING_CONFIG_H
 #define CROSSING_CONFIG_H
 
+/* R2 柵欄角度 */
+#define GATE_UP_DEG   0  /* 升起 */
+#define GATE_DOWN_DEG 90 /* 放下 */
+
 /* R3.1、R3.3 受困判定 */
 #define OBSTACLE_THRESHOLD_MM 500 /* 佔位值：待戴卓彥提供模擬器的道路寬度與無車／有車時的距離後調整 */
 #define OBSTACLE_CONFIRM_N    3   /* 連續幾筆讀值才確認受困／解除 */
