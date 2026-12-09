@@ -1,30 +1,44 @@
-/*
- * hw_io.h — 事件與指令 API：實體元件驅動（共用介面）
- *
- * 狀態：草案，待吳柏霖確認（依據：執行計畫書第四節「介面二」）
- * 實作：吳柏霖
- * 修改規則：定案後若要修改，需三人同意
- *
- * 韌體的 task 不直接呼叫這些函式，而是經由輸出層 out_*()，
- * 由輸出層同時呼叫 hw_io（實體）與 sim_link（回傳模擬器），確保兩邊一致。
- */
-#ifndef CROSSING_HW_IO_H
-#define CROSSING_HW_IO_H
+// hw_io.h — 平交道系統實體 I/O（B：吳柏霖）
+// 狀態機與 tasks 只透過這些函式驅動實體元件，不直接碰 GPIO。
+#ifndef HW_IO_H
+#define HW_IO_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
-#include "events.h" /* signal_t */
+// ---- 腳位（與 docs/wiring.md 一致）----
+#define HW_PIN_SERVO        2   // MG90S 訊號（PWM）
+#define HW_PIN_LAMP_L1      6   // 警示燈 左 1
+#define HW_PIN_LAMP_L2      7   // 警示燈 左 2
+#define HW_PIN_LAMP_R1      8   // 警示燈 右 1
+#define HW_PIN_LAMP_R2      9   // 警示燈 右 2
+#define HW_PIN_SIG_RED      10  // 軌道旁號誌 紅
+#define HW_PIN_SIG_GREEN    11  // 軌道旁號誌 綠
+#define HW_PIN_BUTTON       14  // 緊急按鈕（內部上拉，按下 = LOW）
+#define HW_PIN_BUZZER       15  // 經 1kΩ 接 S8050 基極
 
-void hw_io_init(void);                     /* 初始化所有腳位、PWM；開機時呼叫一次（計畫書未列，提議新增） */
-void hw_gate_set(int deg);                 /* 柵欄伺服角度：0 = 升起、90 = 放下 */
-void hw_lamp_set(bool left, bool right);   /* 左、右兩組警示燈是否點亮 */
-void hw_signal_set(signal_t color);        /* 軌道旁號誌：SIG_GREEN、SIG_RED、SIG_OFF */
-void hw_buzzer_set(bool on);               /* 警鈴開關 */
+#define HW_GATE_UP_DEG      0   // 柵欄升起
+#define HW_GATE_DOWN_DEG    90  // 柵欄放下
+#define HW_BUTTON_DEBOUNCE_MS 50
 
-/*
- * 註冊緊急按鈕的回呼。按鈕去彈跳後，每按一次呼叫 callback 一次。
- * callback 會在中斷中執行：不得阻塞，只能投遞事件（event_post_from_isr）後返回。
- */
-void hw_button_init(void (*callback)(void));
+typedef enum {
+    HW_SIG_OFF = 0,
+    HW_SIG_RED,
+    HW_SIG_GREEN,
+} hw_signal_t;
 
-#endif /* CROSSING_HW_IO_H */
+// 按鈕回呼：在「中斷」中被呼叫。
+// 在 FreeRTOS 裡請只用 xQueueSendFromISR() 之類的 FromISR API，不要在裡面做耗時工作。
+typedef void (*hw_button_cb_t)(void);
+
+// 開機時呼叫一次：設定所有腳位，並讓輸出進入安全初始狀態
+// （柵欄升起、警示燈滅、號誌滅、警鈴關）。
+void hw_init(void);
+
+void hw_gate_set(uint8_t deg);              // 0~180，超出範圍會被限制
+void hw_lamp_set(bool left, bool right);    // 左、右兩組警示燈
+void hw_signal_set(hw_signal_t color);      // 軌道旁號誌
+void hw_buzzer_set(bool on);                // 有源蜂鳴器
+void hw_button_init(hw_button_cb_t cb);     // 按下瞬間觸發一次（已去彈跳）
+
+#endif // HW_IO_H
