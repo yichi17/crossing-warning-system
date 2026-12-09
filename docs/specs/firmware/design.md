@@ -2,7 +2,7 @@
 
 - 負責人：黃羿齊
 - 對應需求：`requirements.md`（R1～R8、N1～N3）
-- 狀態：草案。第 5 節的介面已依執行計畫書第四節寫成共用檔案草稿（待吳柏霖、戴卓彥確認）；與計畫書衝突時以計畫書為準
+- 狀態：草案。第 5 節的共用介面已於 12/9 定案（採用吳柏霖交付的標頭）；與計畫書衝突時以計畫書為準
 
 ## 1. 分層架構
 
@@ -27,7 +27,8 @@
 ### 2.1 crossing_fsm（R1～R5）
 
 ```c
-#include "events.h"   /* event_t、signal_t（純型別，不含 FreeRTOS） */
+#include "events.h"   /* event_t（純型別，不含 FreeRTOS） */
+#include "hw_io.h"    /* hw_signal_t（只用標準型別，不含 Pico SDK） */
 
 typedef enum { ST_IDLE, ST_WARNING, ST_MONITOR, ST_EMERGENCY, ST_CROSSING, ST_FAILSAFE } fsm_state_t;
 
@@ -42,7 +43,7 @@ typedef struct {
     fsm_state_t new_state;
     bool        set_gate;   int gate_deg;
     bool        set_alarm;  bool alarm_on;          /* 警示燈閃爍 + 警鈴 */
-    bool        set_signal; signal_t signal;
+    bool        set_signal; hw_signal_t signal;
     bool        set_obstacle_check; bool obstacle_check_on;
 } fsm_actions_t;
 
@@ -99,7 +100,7 @@ bool tof_monitor_timed_out(const tof_monitor_t *m, uint32_t now_ms);     /* 超�
 
 - **共享狀態**：「警示是否開啟」「受困偵測是否開啟」以 `volatile` 旗標加臨界區保護，由 CrossingTask 寫入、其他 task 讀取。
 - **輸出層 `out.c`**（R7.1）：`out_gate()`、`out_alarm()`、`out_signal()`、`out_state()` 等，每個函式同時呼叫 `hw_io_*` 與 `sim_link_send_*`。
-- **序列埠的 RX**：由吳柏霖的 `sim_link` 自行建立接收 task，解析後呼叫第 5.2 節的 `event_post()`；`TOF` 讀值轉成 `EV_TOF_SAMPLE` 事件（依計畫書，所有事件共用同一個佇列）。
+- **序列埠的 RX**：`sim_link_poll()` 不會阻塞，由 RTOS 層的 task 每 1～5 ms 呼叫；`sim_link` 解析後呼叫開機時以 `sim_link_init(sink)` 註冊的回呼，回呼內呼叫 `event_post()`（第 5.2 節）；`TOF` 讀值轉成 `EV_TOF_SAMPLE` 事件（依計畫書，所有事件共用同一個佇列）。
 - **佇列負擔**：`EV_TOF_SAMPLE` 每 50 ms 一筆，CrossingTask 收到後立即轉送，不影響緊急事件的處理；T11 實機驗證時確認事件佇列不會滿。
 
 ## 4. 建置與測試設計
@@ -109,7 +110,7 @@ bool tof_monitor_timed_out(const tof_monitor_t *m, uint32_t now_ms);     /* 超�
 - **測試對應**：第 2.1 節轉移表的每一列至少一個測試；`obstacle_filter`、`tof_monitor` 的門檻與邊界各至少一個測試。
 - **量測**：`EVT` 訊息附 `time_us_64()` 時間戳；必要時以 GP26／GP27 翻轉電位供邏輯分析儀量測。
 
-## 5. 共用介面（草稿已建立，待三人確認）
+## 5. 共用介面（12/9 定案）
 
 依執行計畫書第四節寫成下列共用檔案；**內容以這些檔案為準**，本節只摘要設計考量。
 
@@ -119,30 +120,38 @@ bool tof_monitor_timed_out(const tof_monitor_t *m, uint32_t now_ms);     /* 超�
 
 ### 5.2 `firmware/events.h`
 
-- 事件種類照計畫書，含 `EV_TOF_SAMPLE`（`event_t.tof_mm` 存距離）；`signal_t` 含 `SIG_OFF`（對應 `SIG,OFF`）。
-- 計畫書沒有獨立的投遞介面標頭，因此 `event_post()`、`event_post_from_isr()` 宣告在 `events.h`。參數刻意不用 FreeRTOS 型別（`event_post_from_isr` 在實作內部處理 task 切換），讓 `events.h` 不 include FreeRTOS，`core/` 仍可在電腦上編譯與測試（N1）。實作在 `rtos/`，由黃羿齊提供。
+- 採用吳柏霖的版本（12/9 交付）。事件種類照計畫書；`event_t.value` 存 `EV_TOF_SAMPLE` 的距離（mm），其他事件為 0；`event_t.t_us` 為 64 位元（`time_us_64()`），不會溢位。
+- 只使用標準 C 型別，不 include FreeRTOS 或 Pico SDK，`core/` 可在電腦上編譯與測試（N1）。
+- 事件投遞函式 `event_post()`、`event_post_from_isr()` 不放在共用介面：`sim_link` 以回呼（`sim_event_sink_t`）交出事件，按鈕以 `hw_button_init()` 的回呼通知，因此投遞函式屬 RTOS 層內部介面，宣告在 `firmware/src/rtos/`（T11），由黃羿齊提供。
 
 ### 5.3 `firmware/hw_io.h`
 
-照計畫書的 5 個函式，另提議 `hw_io_init()`。`hw_button_init` 的回呼在中斷中執行，只能呼叫 `event_post_from_isr()`（N2）。
+採用吳柏霖的版本（12/9 交付）：計畫書的 5 個函式，另加 `hw_init()`（開機時呼叫一次，輸出進入安全初始狀態）。
+- `hw_signal_t`（`HW_SIG_OFF`、`HW_SIG_RED`、`HW_SIG_GREEN`）同時供狀態機（`fsm_actions_t`）與 `sim_link_send_signal()` 使用。
+- 腳位 `HW_PIN_*`、柵欄角度 `HW_GATE_UP_DEG`／`HW_GATE_DOWN_DEG`、按鈕去彈跳時間定義在此檔，接線見 `docs/wiring.md`。
+- `hw_button_init` 的回呼在中斷中執行，只能呼叫 `event_post_from_isr()`（N2）。
 
-### 5.4 sim_link 送出介面（吳柏霖實作，位置待吳柏霖決定，提議 `firmware/sim_link.h`）
+### 5.4 sim_link 介面（吳柏霖實作，`firmware/sim_link.h`）
 
 ```c
+void sim_link_init(sim_event_sink_t sink);   /* 註冊事件出口 */
+void sim_link_poll(void);                    /* 不阻塞，週期性呼叫 */
 void sim_link_send_state(const char *name);
-void sim_link_send_gate(int deg);
-void sim_link_send_lamp(bool left_on, bool right_on);
-void sim_link_send_signal(signal_t s);
-void sim_link_send_evt(const char *name, uint32_t t_us);
+void sim_link_send_gate(uint8_t deg);
+void sim_link_send_lamp(bool left, bool right);
+void sim_link_send_signal(hw_signal_t color);
+void sim_link_send_evt(const char *name, uint64_t t_us);
 ```
+
+- 多個 task 呼叫 `sim_link_send_*` 時，由輸出層以 mutex 保護，避免兩行訊息交錯。
 
 ## 6. 目錄結構
 
 ```text
 firmware/
 ├─ CMakeLists.txt
-├─ events.h、hw_io.h   共用介面（三人確認）
-├─ hw_io.c、sim_link.c/.h   吳柏霖
+├─ events.h、hw_io.h   共用介面
+├─ hw_io.c、sim_link.c/.h   吳柏霖交付，黃羿齊維護
 ├─ src/
 │  ├─ core/            crossing_fsm.c/.h、obstacle_filter.c/.h、tof_monitor.c/.h、config.h
 │  └─ rtos/            main.c、tasks.c、out.c、safety.c、comm.c、FreeRTOSConfig.h
