@@ -40,3 +40,18 @@ crossing_add_test(test_sanity)
 crossing_add_test(test_obstacle_filter)
 crossing_add_test(test_tof_monitor)
 crossing_add_test(test_crossing_fsm)
+
+# sim_link（吳柏霖交付，未修改）：以 stubs/ 的 Pico SDK 替身在電腦上編譯。
+# stubs/ 只加在這個測試的 include 路徑，不影響 core 的純 C 檢查。
+add_executable(test_sim_link
+  ${CMAKE_CURRENT_SOURCE_DIR}/test_sim_link.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/stubs/pico_stub.c
+  ${FIRMWARE_DIR}/sim_link.c
+)
+target_include_directories(test_sim_link PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/stubs
+  ${FIRMWARE_DIR}
+)
+target_compile_options(test_sim_link PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(test_sim_link PRIVATE unity)
+add_test(NAME test_sim_link COMMAND test_sim_link)
