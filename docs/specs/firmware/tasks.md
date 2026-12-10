@@ -7,7 +7,7 @@
 
 ## 階段 0：專案基礎（12/1～12/2）
 
-- [ ] **T0 建立 repo 骨架** 【電腦】
+- [x] **T0 建立 repo 骨架** 【電腦】
   - 內容：依 `design.md` 第 6 節與 `CLAUDE.md` 建立目錄、`.gitignore`（含 `build*/`）、`README.md`
   - 驗證：`git status` 顯示預期檔案；目錄結構與 `design.md` 一致
 - [x] **T1 共用介面** 【電腦】
