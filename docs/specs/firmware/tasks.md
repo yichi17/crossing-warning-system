@@ -22,7 +22,7 @@
 - [x] **T3 狀態機骨架**：`fsm_init`、`fsm_state_name`、IDLE → WARNING（R1.1）、`fsm_init(after_watchdog_reset=true)` 進入 FAILSAFE（R5.3）
 - [x] **T4 警示計時**：`fsm_tick` 實作 WARNING → MONITOR（R2.1），含「時間未到不轉移」的測試
 - [x] **T5 主要轉移**：MONITOR → EMERGENCY／CROSSING、EMERGENCY → MONITOR、CROSSING → IDLE、WARNING → CROSSING（Q5）、EMERGENCY → CROSSING（Q2）（R2.2、R2.4、R3.2、R3.3、R3.5、R3.6）
-- [ ] **T6 按鈕與故障**：`EV_BUTTON`（R4.1、R4.2）、`EV_FAULT` 與 FAILSAFE 忽略所有事件（R5.1、R5.4）
+- [x] **T6 按鈕與故障**：`EV_BUTTON`（R4.1、R4.2、R4.3）、`EV_FAULT` 與 FAILSAFE 忽略所有事件（R5.1、R5.4）；Q1 解除方式見 T6a
 - [x] **T7 obstacle_filter**：連續 N 筆判定、只在狀態改變時回報、門檻邊界值（R3.1、R3.3）
 - [x] **T8 tof_monitor**：未開始前不逾時、剛好等於與超過逾時的邊界（R5.1）
 - 每項驗證：新增的測試先失敗、實作後全部通過；`design.md` 2.1 轉移表的每一列都有對應測試
@@ -35,6 +35,9 @@
 - [x] **T9a 接線測試** 【電腦 + 實機】（12/10 完成：9 項元件與柵欄方向實機確認；按鈕快速按 30／30、長按 10／10）
   - 內容：`firmware/src/hwtest/hwtest_main.c` 與 `crossing_hwtest` 執行檔；只用 `hw_io`、不含 FreeRTOS，自動循環驅動柵欄、警示燈、號誌、警鈴，按鈕隨時可按並記錄觸發次數與間隔
   - 驗證：【電腦】韌體編譯成功並產生 `crossing_hwtest.uf2`；【實機】每個元件依序列埠說明動作、柵欄方向正確、按一次按鈕只觸發一次（快速按與長按各 10 次）
+- [ ] **T6a Q1 按鈕解除方式** 【電腦 + 實機】（T11 前完成；可能修改共用介面 `hw_io.h`、`events.h` 或協定，需同步更新兩端與 `design.md`）
+  - 內容：決定按鈕觸發的 `EMERGENCY` 如何解除（例如長按 2 秒），補進 `design.md` 轉移表；處理 T6 測試中註明的兩個已知行為（Demo 3 停在 `EMERGENCY`、在 `CROSSING` 按下後柵欄不升起）
+  - 驗證：新增的測試先失敗、實作後全部通過；T6 的已知行為測試改為新的正確轉移
 - [ ] **T10 輸出層與替身** 【電腦】
   - 內容：`out.c`；在吳柏霖的 `hw_io`、`sim_link` 完成前，先用只印 `LOG,` 的替身實作
   - 驗證：韌體編譯成功

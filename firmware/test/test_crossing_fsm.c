@@ -123,7 +123,7 @@ static void test_warning_ignores_repeated_approach(void)
     assert_no_actions();
 }
 
-/* 7. IDLE 忽略轉移表未列出的事件（EV_BUTTON、EV_FAULT 屬 T6，不在此測） */
+/* 7. IDLE 忽略轉移表未列出的事件（EV_BUTTON、EV_FAULT 會轉移，見 T6 測試） */
 static void test_idle_ignores_unlisted_events(void)
 {
     const event_type_t ignored[] = {EV_IR_ENTRY, EV_IR_EXIT, EV_OBSTACLE, EV_CLEAR, EV_TOF_SAMPLE};
@@ -145,7 +145,7 @@ static void test_handle_event_clears_stale_out(void)
     assert_no_actions();
 }
 
-/* 9. watchdog 重開機後的 FAILSAFE 收到 EV_IR_APPROACH 仍為 FAILSAFE（R5.4 部分，T6 補完整） */
+/* 9. watchdog 重開機後的 FAILSAFE 收到 EV_IR_APPROACH 仍為 FAILSAFE（R5.4；全部事件見 T6-9） */
 static void test_failsafe_ignores_approach(void)
 {
     fsm_actions_t init_out;
@@ -463,7 +463,7 @@ static void test_exit_after_emergency_entry_restores_green(void)
     TEST_ASSERT_EQUAL_INT(HW_SIG_GREEN, out.signal);
 }
 
-/* T5-9. MONITOR／EMERGENCY／CROSSING 忽略轉移表未列出的事件（EV_BUTTON、EV_FAULT 屬 T6） */
+/* T5-9. MONITOR／EMERGENCY／CROSSING 忽略轉移表未列出的事件（EV_BUTTON、EV_FAULT 會轉移，見 T6 測試） */
 static void test_unlisted_events_ignored_in_main_states(void)
 {
     const struct {
@@ -536,6 +536,229 @@ static void test_scenario_vehicle_trapped(void)
     run_steps(trapped, (int)(sizeof trapped / sizeof trapped[0]));
 }
 
+/* ===== T6：緊急按鈕（R4.1～R4.3）與故障（R5.1、R5.4） ===== */
+
+static void reach_idle(void)
+{
+    fsm_actions_t init_out;
+    fsm_init(&f, false, &init_out);
+    fill_out_with_stale_values();
+}
+
+static void reach_warning(void)
+{
+    reach_idle();
+    enter_warning(1000);
+}
+
+static void reach_button_emergency(void)
+{
+    reach_idle();
+    send(EV_BUTTON);
+    TEST_ASSERT_EQUAL_INT(ST_EMERGENCY, f.state);
+    TEST_ASSERT_TRUE(f.emergency_by_button);
+}
+
+static void reach_failsafe_by_watchdog(void)
+{
+    fsm_actions_t init_out;
+    fsm_init(&f, true, &init_out);
+    fill_out_with_stale_values();
+}
+
+static void reach_failsafe_by_fault(void)
+{
+    reach_monitor();
+    send(EV_FAULT);
+    TEST_ASSERT_EQUAL_INT(ST_FAILSAFE, f.state);
+}
+
+/* R4.1：按鈕觸發的 EMERGENCY 輸出一律為柵欄放下、警示開、號誌紅；受困偵測不變 */
+static void assert_button_emergency_outputs(void)
+{
+    assert_state_changed_to(ST_EMERGENCY);
+    TEST_ASSERT_TRUE(f.emergency_by_button);
+    TEST_ASSERT_TRUE(out.set_gate);
+    TEST_ASSERT_EQUAL_INT(GATE_DOWN_DEG, out.gate_deg);
+    TEST_ASSERT_TRUE(out.set_alarm);
+    TEST_ASSERT_TRUE(out.alarm_on);
+    TEST_ASSERT_TRUE(out.set_signal);
+    TEST_ASSERT_EQUAL_INT(HW_SIG_RED, out.signal);
+    TEST_ASSERT_FALSE_MESSAGE(out.set_obstacle_check, "按鈕觸發不改變受困偵測");
+}
+
+/* R5.1：進入 FAILSAFE 時四項輸出全部重新下令 */
+static void assert_failsafe_outputs(void)
+{
+    assert_state_changed_to(ST_FAILSAFE);
+    TEST_ASSERT_TRUE(out.set_gate);
+    TEST_ASSERT_EQUAL_INT(GATE_DOWN_DEG, out.gate_deg);
+    TEST_ASSERT_TRUE(out.set_alarm);
+    TEST_ASSERT_TRUE(out.alarm_on);
+    TEST_ASSERT_TRUE(out.set_signal);
+    TEST_ASSERT_EQUAL_INT(HW_SIG_RED, out.signal);
+    TEST_ASSERT_TRUE(out.set_obstacle_check);
+    TEST_ASSERT_FALSE(out.obstacle_check_on);
+}
+
+/* T6-1. IDLE + EV_BUTTON → EMERGENCY（R4.1） */
+static void test_idle_button_enters_emergency(void)
+{
+    reach_idle();
+    send(EV_BUTTON);
+    assert_button_emergency_outputs();
+}
+
+/* T6-2. WARNING + EV_BUTTON → EMERGENCY，柵欄立即放下；之後 tick 超過警示時間也不轉移（R4.1） */
+static void test_warning_button_enters_emergency(void)
+{
+    reach_warning();
+    send(EV_BUTTON);
+    assert_button_emergency_outputs();
+
+    fill_out_with_stale_values();
+    fsm_tick(&f, 1000 + D + 100, &out);
+    TEST_ASSERT_EQUAL_INT(ST_EMERGENCY, f.state);
+    assert_no_actions();
+}
+
+/* T6-3. MONITOR + EV_BUTTON → EMERGENCY；受困偵測維持開啟（不下令關閉）（R4.1） */
+static void test_monitor_button_enters_emergency(void)
+{
+    reach_monitor();
+    send(EV_BUTTON);
+    assert_button_emergency_outputs();
+}
+
+/* T6-4. CROSSING + EV_BUTTON → EMERGENCY（R4.1） */
+static void test_crossing_button_enters_emergency(void)
+{
+    reach_crossing();
+    send(EV_BUTTON);
+    assert_button_emergency_outputs();
+}
+
+/* T6-5. 受困觸發的 EMERGENCY + EV_BUTTON → 只標記為按鈕觸發，之後 EV_CLEAR 不解除（R4.3、R4.2） */
+static void test_obstacle_emergency_button_marks_by_button(void)
+{
+    reach_emergency();
+    TEST_ASSERT_FALSE(f.emergency_by_button);
+    send(EV_BUTTON);
+    TEST_ASSERT_EQUAL_INT(ST_EMERGENCY, f.state);
+    TEST_ASSERT_TRUE(f.emergency_by_button);
+    assert_no_actions();
+
+    send(EV_CLEAR);
+    TEST_ASSERT_EQUAL_INT(ST_EMERGENCY, f.state);
+    assert_no_actions();
+}
+
+/* T6-6. 按鈕觸發的 EMERGENCY 再按一次：什麼都不做（R4.3） */
+static void test_button_emergency_repeated_button_no_action(void)
+{
+    reach_button_emergency();
+    send(EV_BUTTON);
+    TEST_ASSERT_EQUAL_INT(ST_EMERGENCY, f.state);
+    TEST_ASSERT_TRUE(f.emergency_by_button);
+    assert_no_actions();
+}
+
+/* T6-7. 以真正的按鈕事件進入 EMERGENCY，列車進入 → CROSSING，旗標清除（R3.6） */
+static void test_button_emergency_entry_enters_crossing(void)
+{
+    reach_button_emergency();
+    send(EV_IR_ENTRY);
+    assert_state_changed_to(ST_CROSSING);
+    TEST_ASSERT_FALSE(f.emergency_by_button);
+    TEST_ASSERT_FALSE_MESSAGE(out.set_signal, "號誌須維持紅燈直到列車離開");
+}
+
+/* T6-8. 五種非 FAILSAFE 狀態收到 EV_FAULT → FAILSAFE，四項輸出全部重新下令（R5.1） */
+static void test_fault_enters_failsafe_from_every_state(void)
+{
+    void (*const reach[])(void) = {reach_idle, reach_warning, reach_monitor, reach_emergency,
+                                   reach_button_emergency, reach_crossing};
+    for (unsigned i = 0; i < sizeof reach / sizeof reach[0]; i++) {
+        reach[i]();
+        const fsm_state_t from = f.state;
+        send(EV_FAULT);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(ST_FAILSAFE, f.state, fsm_state_name(from));
+        assert_failsafe_outputs();
+    }
+}
+
+/* T6-9. FAILSAFE 忽略全部 8 種事件（watchdog 重開機與執行中故障兩種進入方式）（R5.4） */
+static void test_failsafe_ignores_all_events(void)
+{
+    void (*const reach[])(void) = {reach_failsafe_by_watchdog, reach_failsafe_by_fault};
+    const event_type_t all[] = {EV_IR_APPROACH, EV_IR_ENTRY, EV_IR_EXIT, EV_TOF_SAMPLE,
+                                EV_OBSTACLE,    EV_CLEAR,    EV_BUTTON,  EV_FAULT};
+    for (unsigned r = 0; r < sizeof reach / sizeof reach[0]; r++) {
+        reach[r]();
+        for (unsigned i = 0; i < sizeof all / sizeof all[0]; i++) {
+            send(all[i]);
+            TEST_ASSERT_EQUAL_INT(ST_FAILSAFE, f.state);
+            assert_no_actions();
+        }
+        TEST_ASSERT_FALSE(f.emergency_by_button);
+    }
+}
+
+/* T6-10. WARNING 中故障進入 FAILSAFE，之後 tick 超過警示時間仍為 FAILSAFE（R5.4） */
+static void test_fault_in_warning_then_tick_stays_failsafe(void)
+{
+    reach_warning();
+    send(EV_FAULT);
+    TEST_ASSERT_EQUAL_INT(ST_FAILSAFE, f.state);
+    fill_out_with_stale_values();
+    fsm_tick(&f, 1000 + D + 100, &out);
+    TEST_ASSERT_EQUAL_INT(ST_FAILSAFE, f.state);
+    assert_no_actions();
+}
+
+/* T6-11. Demo 3 緊急按鈕：IDLE → WARNING → 按鈕 → EMERGENCY。
+ * 【Q1 決定前的已知行為】列車停下不進入平交道時，EV_CLEAR、tick、EV_IR_APPROACH 都不會解除，
+ * 系統停在 EMERGENCY；T6a 決定 Q1 後改寫此測試。 */
+static void test_scenario_emergency_button_known_q1(void)
+{
+    const step_t steps[] = {
+        {false, EV_IR_APPROACH, 1000, ST_WARNING},
+        {false, EV_BUTTON, 2000, ST_EMERGENCY},
+        {true, 0, 1000 + D + 1000, ST_EMERGENCY},
+        {false, EV_CLEAR, 6000, ST_EMERGENCY},
+        {false, EV_IR_APPROACH, 7000, ST_EMERGENCY},
+        {true, 0, 60000, ST_EMERGENCY},
+    };
+    run_steps(steps, (int)(sizeof steps / sizeof steps[0]));
+}
+
+/* T6-12. 【Q1 決定前的已知行為】CROSSING 中按下按鈕 → EMERGENCY，列車離開的 EV_IR_EXIT 不被處理，
+ * 柵欄不會升起；T6a 決定 Q1 後改寫此測試。 */
+static void test_button_in_crossing_blocks_exit_known_q1(void)
+{
+    reach_crossing();
+    send(EV_BUTTON);
+    TEST_ASSERT_EQUAL_INT(ST_EMERGENCY, f.state);
+    send(EV_IR_EXIT);
+    TEST_ASSERT_EQUAL_INT(ST_EMERGENCY, f.state);
+    assert_no_actions();
+}
+
+/* T6-13. Demo 4 感測器故障：… MONITOR → EV_FAULT → FAILSAFE，之後列車與按鈕事件全部被忽略 */
+static void test_scenario_sensor_fault(void)
+{
+    const step_t steps[] = {
+        {false, EV_IR_APPROACH, 1000, ST_WARNING},
+        {true, 0, 1000 + D, ST_MONITOR},
+        {false, EV_FAULT, 4500, ST_FAILSAFE},
+        {false, EV_IR_ENTRY, 6000, ST_FAILSAFE},
+        {false, EV_IR_EXIT, 9000, ST_FAILSAFE},
+        {false, EV_BUTTON, 9500, ST_FAILSAFE},
+        {true, 0, 20000, ST_FAILSAFE},
+    };
+    run_steps(steps, (int)(sizeof steps / sizeof steps[0]));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -574,5 +797,19 @@ int main(void)
     RUN_TEST(test_unlisted_events_ignored_in_main_states);
     RUN_TEST(test_scenario_normal_pass);
     RUN_TEST(test_scenario_vehicle_trapped);
+    /* T6 */
+    RUN_TEST(test_idle_button_enters_emergency);
+    RUN_TEST(test_warning_button_enters_emergency);
+    RUN_TEST(test_monitor_button_enters_emergency);
+    RUN_TEST(test_crossing_button_enters_emergency);
+    RUN_TEST(test_obstacle_emergency_button_marks_by_button);
+    RUN_TEST(test_button_emergency_repeated_button_no_action);
+    RUN_TEST(test_button_emergency_entry_enters_crossing);
+    RUN_TEST(test_fault_enters_failsafe_from_every_state);
+    RUN_TEST(test_failsafe_ignores_all_events);
+    RUN_TEST(test_fault_in_warning_then_tick_stays_failsafe);
+    RUN_TEST(test_scenario_emergency_button_known_q1);
+    RUN_TEST(test_button_in_crossing_blocks_exit_known_q1);
+    RUN_TEST(test_scenario_sensor_fault);
     return UNITY_END();
 }
