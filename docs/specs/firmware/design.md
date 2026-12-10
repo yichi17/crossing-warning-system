@@ -74,11 +74,17 @@ const char *fsm_state_name(fsm_state_t s);                               /* 給 
 | EMERGENCY（受困觸發，`emergency_by_button == false`） | `EV_CLEAR` | MONITOR | 號誌綠 | R3.3、R4.2 |
 | EMERGENCY | `EV_IR_ENTRY` | CROSSING | 柵欄放下、警示開、受困偵測關；號誌維持紅；`emergency_by_button = false` | R3.6 |
 | CROSSING | `EV_IR_EXIT` | IDLE | 柵欄升起、警示關、號誌綠 | R2.2 |
-| 非 FAILSAFE | `EV_BUTTON` | EMERGENCY | 號誌紅、`emergency_by_button = true` | R4.1 |
-| 任何狀態 | `EV_FAULT` | FAILSAFE | 柵欄放下、警示開、號誌紅、受困偵測關 | R5.1 |
-| FAILSAFE | 任何事件 | FAILSAFE | 無 | R5.4 |
+| IDLE、WARNING、MONITOR、CROSSING | `EV_BUTTON` | EMERGENCY | 柵欄放下、警示開、號誌紅、`emergency_by_button = true`；受困偵測不變 | R4.1 |
+| EMERGENCY | `EV_BUTTON` | EMERGENCY（不轉移） | 只設 `emergency_by_button = true`，不輸出動作 | R4.3 |
+| 非 FAILSAFE | `EV_FAULT` | FAILSAFE | 柵欄放下、警示開、號誌紅、受困偵測關（四項全部重新下令） | R5.1 |
+| FAILSAFE | 任何事件（含 `EV_FAULT`、`EV_BUTTON`） | FAILSAFE | 無 | R5.4 |
 
-Q1 決定後補進此表（Q2、Q5 已於 12/10 決定，見 R3.6、R2.4）。
+Q1 決定後補進此表（T6a；Q2、Q5 已於 12/10 決定，見 R3.6、R2.4）。
+
+- **判斷順序**：`fsm_handle_event` 先檢查 FAILSAFE（忽略一切），再處理 `EV_FAULT`、`EV_BUTTON` 這兩個跨狀態的規則，最後才依目前狀態查上表其餘各列。
+- **按鈕觸發的輸出一律相同**（R4.1）：從 WARNING 按下時，若只設號誌紅，`fsm_tick` 已不在 WARNING 而不會放下柵欄，列車接近時柵欄停在升起位置；因此不論來源都放下柵欄並開啟警示。受困偵測不變：EMERGENCY 忽略 `EV_OBSTACLE`，按鈕觸發時也不接受 `EV_CLEAR`，開或關都不影響結果。
+- **`EV_FAULT` 與 `fsm_init(after_watchdog_reset = true)` 共用 `enter_failsafe()`**，四項輸出全部重新下令，不依賴進入前的輸出狀態。
+- **Q1 決定前的已知行為**：按鈕觸發的 EMERGENCY 只能經 `EV_IR_ENTRY`（R3.6）離開，見 requirements.md Q1。
 
 - 進入 CROSSING 的三條路徑（R2.4、R3.5、R3.6）不論從哪裡進來，結果都是「柵欄放下、警示開、受困偵測關」；只對可能尚未成立的輸出下令，重複下令同一值無副作用。
 - CROSSING → IDLE 一律設號誌綠：走 R3.6 時號誌在通過期間為紅燈；走一般路徑時本來就是綠燈，重設無副作用。

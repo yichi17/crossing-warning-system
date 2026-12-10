@@ -41,6 +41,17 @@ static void set_obstacle_check(fsm_actions_t *out, bool on)
     out->obstacle_check_on  = on;
 }
 
+/* R5.1、R5.3：四項輸出全部重新下令，不依賴進入前的輸出狀態 */
+static void enter_failsafe(fsm_t *f, fsm_actions_t *out)
+{
+    f->emergency_by_button = false;
+    enter_state(f, ST_FAILSAFE, out);
+    set_gate(out, GATE_DOWN_DEG);
+    set_alarm(out, true);
+    set_signal(out, HW_SIG_RED);
+    set_obstacle_check(out, false);
+}
+
 void fsm_init(fsm_t *f, bool after_watchdog_reset, fsm_actions_t *out)
 {
     clear_actions(out);
@@ -48,11 +59,7 @@ void fsm_init(fsm_t *f, bool after_watchdog_reset, fsm_actions_t *out)
     f->emergency_by_button = false;
 
     if (after_watchdog_reset) { /* R5.3 */
-        enter_state(f, ST_FAILSAFE, out);
-        set_gate(out, GATE_DOWN_DEG);
-        set_alarm(out, true);
-        set_signal(out, HW_SIG_RED);
-        set_obstacle_check(out, false);
+        enter_failsafe(f, out);
     } else {
         enter_state(f, ST_IDLE, out);
         set_gate(out, GATE_UP_DEG);
@@ -65,6 +72,25 @@ void fsm_init(fsm_t *f, bool after_watchdog_reset, fsm_actions_t *out)
 void fsm_handle_event(fsm_t *f, const event_t *ev, uint32_t now_ms, fsm_actions_t *out)
 {
     clear_actions(out);
+
+    /* 跨狀態的規則依序判斷，優先於下方依狀態的轉移（design.md 2.1「判斷順序」） */
+    if (f->state == ST_FAILSAFE) { /* R5.4：忽略所有事件，含 EV_FAULT、EV_BUTTON */
+        return;
+    }
+    if (ev->type == EV_FAULT) { /* R5.1 */
+        enter_failsafe(f, out);
+        return;
+    }
+    if (ev->type == EV_BUTTON) {
+        if (f->state != ST_EMERGENCY) { /* R4.1：不論來源，輸出一律相同；受困偵測不變 */
+            enter_state(f, ST_EMERGENCY, out);
+            set_gate(out, GATE_DOWN_DEG);
+            set_alarm(out, true);
+            set_signal(out, HW_SIG_RED);
+        }
+        f->emergency_by_button = true; /* R4.3：已在 EMERGENCY 時只標記，不輸出動作 */
+        return;
+    }
 
     switch (f->state) {
     case ST_IDLE:
@@ -116,7 +142,7 @@ void fsm_handle_event(fsm_t *f, const event_t *ev, uint32_t now_ms, fsm_actions_
         break;
 
     default:
-        /* EV_BUTTON、EV_FAULT 與 FAILSAFE 於 T6 加入；未列在轉移表的組合一律忽略 */
+        /* FAILSAFE、EV_FAULT、EV_BUTTON 已在函式開頭處理；未列在轉移表的組合一律忽略 */
         break;
     }
 }
