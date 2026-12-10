@@ -37,3 +37,4 @@ function(crossing_add_test name)
 endfunction()
 
 crossing_add_test(test_sanity)
+crossing_add_test(test_obstacle_filter)
