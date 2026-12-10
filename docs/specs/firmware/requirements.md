@@ -25,8 +25,9 @@
 
 ## R2 自動柵欄控制
 - **R2.1** WHEN 狀態為 `WARNING` 且警示計時達到 `WARNING_DELAY_MS`，系統 SHALL 放下柵欄（`GATE_DOWN_DEG`）並進入 `MONITOR`。
-- **R2.2** WHEN 狀態為 `CROSSING` 且收到 `EV_IR_EXIT`，系統 SHALL 升起柵欄（`GATE_UP_DEG`）、關閉警示並回到 `IDLE`。
+- **R2.2** WHEN 狀態為 `CROSSING` 且收到 `EV_IR_EXIT`，系統 SHALL 升起柵欄（`GATE_UP_DEG`）、關閉警示、號誌轉綠並回到 `IDLE`（號誌在 R3.6 的情況下為紅燈，離開時一律轉綠）。
 - **R2.3** 柵欄 SHALL 以平順方式移動（每 `GATE_STEP_MS` 移動 `GATE_STEP_DEG`），不得瞬間跳到目標角度。
+- **R2.4** WHEN 狀態為 `WARNING` 且收到 `EV_IR_ENTRY`（列車在 `WARNING_DELAY_MS` 內即抵達），系統 SHALL 立即放下柵欄並進入 `CROSSING`，受困判定維持關閉（Q5）。
 
 ## R3 受困偵測與緊急停車
 - **R3.1** WHILE 狀態為 `MONITOR` 或 `EMERGENCY`，系統 SHALL 以每筆 ToF 讀值判斷受困：連續 `OBSTACLE_CONFIRM_N` 筆讀值小於 `OBSTACLE_THRESHOLD_MM` 時產生 `EV_OBSTACLE`。
@@ -34,6 +35,7 @@
 - **R3.3** WHEN 狀態為 `EMERGENCY`（由受困觸發）且連續 `OBSTACLE_CONFIRM_N` 筆讀值大於等於 `OBSTACLE_THRESHOLD_MM`，系統 SHALL 產生 `EV_CLEAR`、回到 `MONITOR` 並將號誌轉綠。
 - **R3.4** WHILE 狀態不是 `MONITOR` 或 `EMERGENCY`，系統 SHALL NOT 產生 `EV_OBSTACLE`；ToF 讀值仍用於 R5.1 的逾時偵測。
 - **R3.5** WHEN 狀態為 `MONITOR` 且收到 `EV_IR_ENTRY`，系統 SHALL 進入 `CROSSING` 並停止受困判定（避免把通過的列車誤判為受困車輛）。
+- **R3.6** WHEN 狀態為 `EMERGENCY` 且收到 `EV_IR_ENTRY`（列車未及停車），系統 SHALL 進入 `CROSSING`、停止受困判定、確保柵欄放下與警示開啟，號誌維持紅燈直到列車離開（R2.2）；按鈕觸發的緊急狀態也隨之結束（Q2）。
 
 ## R4 手動緊急按鈕
 - **R4.1** WHEN 實體緊急按鈕被按下（去彈跳後），且狀態不是 `FAILSAFE`，系統 SHALL 進入 `EMERGENCY`、號誌轉紅並記錄事件。
@@ -77,7 +79,7 @@
 
 ## 待決事項
 - **Q1**：按鈕觸發的緊急狀態如何解除？（例如長按 2 秒）
-- **Q2**：狀態為 `EMERGENCY` 時收到 `EV_IR_ENTRY`（列車未及停車）要怎麼處理？
+- ~~**Q2**：狀態為 `EMERGENCY` 時收到 `EV_IR_ENTRY`（列車未及停車）要怎麼處理？~~ 已決定（12/10）：進入 `CROSSING`，見 R3.6。
 - **Q3**：模擬器的「重設」按鈕是否需要能解除 `FAILSAFE`？若需要，協定要新增訊息。
 - **Q4**：是否要偵測紅外線光束長時間被遮斷（感測器卡住）？
-- **Q5**：狀態為 `WARNING` 時收到 `EV_IR_ENTRY`（列車在 `WARNING_DELAY_MS` 內即抵達）要怎麼處理？目前轉移表會忽略此事件，之後進入 `MONITOR` 也收不到 `EV_IR_EXIT` 的對應轉移，系統會停在 `MONITOR`。於 T5 決定。
+- ~~**Q5**：狀態為 `WARNING` 時收到 `EV_IR_ENTRY`（列車在 `WARNING_DELAY_MS` 內即抵達）要怎麼處理？~~ 已決定（12/10）：立即放下柵欄並進入 `CROSSING`，見 R2.4。

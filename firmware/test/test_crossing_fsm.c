@@ -311,6 +311,231 @@ static void test_repeated_approach_does_not_delay_gate(void)
     assert_entered_monitor();
 }
 
+/* ===== T5：主要轉移（R2.2、R2.4、R3.2、R3.3、R3.5、R3.6） ===== */
+
+/* 處理一個事件；處理前先把 out 填上舊值，確認 out 只反映這次的動作 */
+static void send(event_type_t type)
+{
+    event_t e = ev(type);
+    fill_out_with_stale_values();
+    fsm_handle_event(&f, &e, 5000, &out);
+}
+
+/* 以事件與 tick 走到指定狀態（不直接改 f.state） */
+static void reach_monitor(void)
+{
+    fsm_actions_t init_out;
+    fsm_init(&f, false, &init_out);
+    enter_warning(1000);
+    fsm_tick(&f, 1000 + D, &out);
+    TEST_ASSERT_EQUAL_INT(ST_MONITOR, f.state);
+}
+
+static void reach_emergency(void)
+{
+    reach_monitor();
+    send(EV_OBSTACLE);
+    TEST_ASSERT_EQUAL_INT(ST_EMERGENCY, f.state);
+}
+
+static void reach_crossing(void)
+{
+    reach_monitor();
+    send(EV_IR_ENTRY);
+    TEST_ASSERT_EQUAL_INT(ST_CROSSING, f.state);
+}
+
+static void assert_state_changed_to(fsm_state_t s)
+{
+    TEST_ASSERT_EQUAL_INT(s, f.state);
+    TEST_ASSERT_TRUE(out.state_changed);
+    TEST_ASSERT_EQUAL_INT(s, out.new_state);
+}
+
+/* T5-1. MONITOR + EV_OBSTACLE → EMERGENCY：只設號誌紅，受困偵測維持開啟（R3.2） */
+static void test_monitor_obstacle_enters_emergency(void)
+{
+    reach_monitor();
+    send(EV_OBSTACLE);
+    assert_state_changed_to(ST_EMERGENCY);
+    TEST_ASSERT_TRUE(out.set_signal);
+    TEST_ASSERT_EQUAL_INT(HW_SIG_RED, out.signal);
+    TEST_ASSERT_FALSE(out.set_gate);
+    TEST_ASSERT_FALSE(out.set_alarm);
+    TEST_ASSERT_FALSE_MESSAGE(out.set_obstacle_check, "EMERGENCY 期間受困偵測須維持開啟（R3.1）");
+    TEST_ASSERT_FALSE(f.emergency_by_button);
+}
+
+/* T5-2. MONITOR + EV_IR_ENTRY → CROSSING：只關受困偵測（R3.5） */
+static void test_monitor_entry_enters_crossing(void)
+{
+    reach_monitor();
+    send(EV_IR_ENTRY);
+    assert_state_changed_to(ST_CROSSING);
+    TEST_ASSERT_TRUE(out.set_obstacle_check);
+    TEST_ASSERT_FALSE(out.obstacle_check_on);
+    TEST_ASSERT_FALSE(out.set_gate);
+    TEST_ASSERT_FALSE(out.set_alarm);
+    TEST_ASSERT_FALSE(out.set_signal);
+}
+
+/* T5-3. EMERGENCY（受困觸發）+ EV_CLEAR → MONITOR：只設號誌綠（R3.3） */
+static void test_emergency_clear_returns_to_monitor(void)
+{
+    reach_emergency();
+    send(EV_CLEAR);
+    assert_state_changed_to(ST_MONITOR);
+    TEST_ASSERT_TRUE(out.set_signal);
+    TEST_ASSERT_EQUAL_INT(HW_SIG_GREEN, out.signal);
+    TEST_ASSERT_FALSE(out.set_gate);
+    TEST_ASSERT_FALSE(out.set_alarm);
+    TEST_ASSERT_FALSE(out.set_obstacle_check);
+}
+
+/* T5-4. 按鈕觸發的 EMERGENCY 不因 EV_CLEAR 解除（R4.2；按鈕事件本身屬 T6） */
+static void test_button_emergency_ignores_clear(void)
+{
+    reach_emergency();
+    f.emergency_by_button = true;
+    send(EV_CLEAR);
+    TEST_ASSERT_EQUAL_INT(ST_EMERGENCY, f.state);
+    assert_no_actions();
+}
+
+/* T5-5. CROSSING + EV_IR_EXIT → IDLE：柵欄升起、警示關、號誌綠（R2.2） */
+static void test_crossing_exit_returns_to_idle(void)
+{
+    reach_crossing();
+    send(EV_IR_EXIT);
+    assert_state_changed_to(ST_IDLE);
+    TEST_ASSERT_TRUE(out.set_gate);
+    TEST_ASSERT_EQUAL_INT(GATE_UP_DEG, out.gate_deg);
+    TEST_ASSERT_TRUE(out.set_alarm);
+    TEST_ASSERT_FALSE(out.alarm_on);
+    TEST_ASSERT_TRUE(out.set_signal);
+    TEST_ASSERT_EQUAL_INT(HW_SIG_GREEN, out.signal);
+    TEST_ASSERT_FALSE(out.set_obstacle_check);
+}
+
+/* T5-6. Q5：WARNING + EV_IR_ENTRY → CROSSING，柵欄立即放下；之後 tick 不再轉移（R2.4） */
+static void test_warning_entry_enters_crossing(void)
+{
+    enter_warning(1000);
+    send(EV_IR_ENTRY);
+    assert_state_changed_to(ST_CROSSING);
+    TEST_ASSERT_TRUE(out.set_gate);
+    TEST_ASSERT_EQUAL_INT(GATE_DOWN_DEG, out.gate_deg);
+    TEST_ASSERT_FALSE(out.set_alarm);          /* 警示已在 WARNING 開啟 */
+    TEST_ASSERT_FALSE(out.set_signal);
+    TEST_ASSERT_FALSE_MESSAGE(out.obstacle_check_on, "受困偵測不可開啟");
+
+    fill_out_with_stale_values();
+    fsm_tick(&f, 1000 + D + 100, &out);        /* 超過警示時間也不會轉到 MONITOR */
+    TEST_ASSERT_EQUAL_INT(ST_CROSSING, f.state);
+    assert_no_actions();
+}
+
+/* T5-7. Q2：EMERGENCY + EV_IR_ENTRY → CROSSING：柵欄放下、警示開、受困偵測關、號誌維持紅（R3.6） */
+static void test_emergency_entry_enters_crossing(void)
+{
+    reach_emergency();
+    f.emergency_by_button = true; /* 按鈕觸發的緊急狀態也隨列車進入而結束 */
+    send(EV_IR_ENTRY);
+    assert_state_changed_to(ST_CROSSING);
+    TEST_ASSERT_TRUE(out.set_gate);
+    TEST_ASSERT_EQUAL_INT(GATE_DOWN_DEG, out.gate_deg);
+    TEST_ASSERT_TRUE(out.set_alarm);
+    TEST_ASSERT_TRUE(out.alarm_on);
+    TEST_ASSERT_TRUE(out.set_obstacle_check);
+    TEST_ASSERT_FALSE(out.obstacle_check_on);
+    TEST_ASSERT_FALSE_MESSAGE(out.set_signal, "號誌須維持紅燈直到列車離開");
+    TEST_ASSERT_FALSE(f.emergency_by_button);
+}
+
+/* T5-8. Q2 路徑之後列車離開：號誌轉回綠燈（R2.2） */
+static void test_exit_after_emergency_entry_restores_green(void)
+{
+    reach_emergency();
+    send(EV_IR_ENTRY);
+    send(EV_IR_EXIT);
+    assert_state_changed_to(ST_IDLE);
+    TEST_ASSERT_TRUE(out.set_signal);
+    TEST_ASSERT_EQUAL_INT(HW_SIG_GREEN, out.signal);
+}
+
+/* T5-9. MONITOR／EMERGENCY／CROSSING 忽略轉移表未列出的事件（EV_BUTTON、EV_FAULT 屬 T6） */
+static void test_unlisted_events_ignored_in_main_states(void)
+{
+    const struct {
+        void (*reach)(void);
+        fsm_state_t  state;
+        event_type_t events[5];
+        int          n;
+    } cases[] = {
+        {reach_monitor, ST_MONITOR, {EV_IR_APPROACH, EV_IR_EXIT, EV_CLEAR, EV_TOF_SAMPLE}, 4},
+        {reach_emergency, ST_EMERGENCY, {EV_IR_APPROACH, EV_IR_EXIT, EV_OBSTACLE, EV_TOF_SAMPLE}, 4},
+        {reach_crossing, ST_CROSSING, {EV_IR_APPROACH, EV_IR_ENTRY, EV_OBSTACLE, EV_CLEAR, EV_TOF_SAMPLE}, 5},
+    };
+    for (unsigned c = 0; c < sizeof cases / sizeof cases[0]; c++) {
+        for (int i = 0; i < cases[c].n; i++) {
+            cases[c].reach();
+            send(cases[c].events[i]);
+            TEST_ASSERT_EQUAL_INT_MESSAGE(cases[c].state, f.state, fsm_state_name(cases[c].state));
+            assert_no_actions();
+        }
+    }
+}
+
+/* 依序執行事件／tick，並檢查每一步後的狀態 */
+typedef struct {
+    bool         is_tick;
+    event_type_t type;
+    uint32_t     t;
+    fsm_state_t  expect;
+} step_t;
+
+static void run_steps(const step_t *steps, int n)
+{
+    for (int i = 0; i < n; i++) {
+        if (steps[i].is_tick) {
+            fsm_tick(&f, steps[i].t, &out);
+        } else {
+            event_t e = ev(steps[i].type);
+            fsm_handle_event(&f, &e, steps[i].t, &out);
+        }
+        TEST_ASSERT_EQUAL_INT_MESSAGE(steps[i].expect, f.state, fsm_state_name(steps[i].expect));
+    }
+}
+
+/* T5-10. Demo 1 正常通過：IDLE → WARNING → MONITOR → CROSSING → IDLE */
+static void test_scenario_normal_pass(void)
+{
+    const step_t steps[] = {
+        {false, EV_IR_APPROACH, 1000, ST_WARNING},
+        {true, 0, 1000 + D - 1, ST_WARNING},
+        {true, 0, 1000 + D, ST_MONITOR},
+        {false, EV_TOF_SAMPLE, 4100, ST_MONITOR},
+        {false, EV_IR_ENTRY, 6000, ST_CROSSING},
+        {false, EV_IR_EXIT, 9000, ST_IDLE},
+    };
+    run_steps(steps, (int)(sizeof steps / sizeof steps[0]));
+}
+
+/* T5-11. Demo 2 車輛受困：… MONITOR → EMERGENCY → MONITOR → CROSSING → IDLE */
+static void test_scenario_vehicle_trapped(void)
+{
+    const step_t trapped[] = {
+        {false, EV_IR_APPROACH, 1000, ST_WARNING},
+        {true, 0, 1000 + D, ST_MONITOR},
+        {false, EV_OBSTACLE, 4500, ST_EMERGENCY},
+        {true, 0, 6000, ST_EMERGENCY},
+        {false, EV_CLEAR, 8000, ST_MONITOR},
+        {false, EV_IR_ENTRY, 9000, ST_CROSSING},
+        {false, EV_IR_EXIT, 12000, ST_IDLE},
+    };
+    run_steps(trapped, (int)(sizeof trapped / sizeof trapped[0]));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -337,5 +562,17 @@ int main(void)
     RUN_TEST(test_tick_wraparound);
     RUN_TEST(test_tick_with_earlier_now_stays_warning);
     RUN_TEST(test_repeated_approach_does_not_delay_gate);
+    /* T5 */
+    RUN_TEST(test_monitor_obstacle_enters_emergency);
+    RUN_TEST(test_monitor_entry_enters_crossing);
+    RUN_TEST(test_emergency_clear_returns_to_monitor);
+    RUN_TEST(test_button_emergency_ignores_clear);
+    RUN_TEST(test_crossing_exit_returns_to_idle);
+    RUN_TEST(test_warning_entry_enters_crossing);
+    RUN_TEST(test_emergency_entry_enters_crossing);
+    RUN_TEST(test_exit_after_emergency_entry_restores_green);
+    RUN_TEST(test_unlisted_events_ignored_in_main_states);
+    RUN_TEST(test_scenario_normal_pass);
+    RUN_TEST(test_scenario_vehicle_trapped);
     return UNITY_END();
 }

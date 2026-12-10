@@ -68,15 +68,20 @@ const char *fsm_state_name(fsm_state_t s);                               /* 給 
 | --- | --- | --- | --- | --- |
 | IDLE | `EV_IR_APPROACH` | WARNING | 警示開、記錄 `warn_start_ms` | R1.1 |
 | WARNING | tick：經過 `WARNING_DELAY_MS` | MONITOR | 柵欄放下、受困偵測開 | R2.1 |
-| MONITOR | `EV_OBSTACLE` | EMERGENCY | 號誌紅 | R3.2 |
+| WARNING | `EV_IR_ENTRY` | CROSSING | 柵欄放下（受困偵測本來就是關的） | R2.4 |
+| MONITOR | `EV_OBSTACLE` | EMERGENCY | 號誌紅、`emergency_by_button = false`（受困偵測維持開啟） | R3.2 |
 | MONITOR | `EV_IR_ENTRY` | CROSSING | 受困偵測關 | R3.5 |
-| EMERGENCY（受困觸發） | `EV_CLEAR` | MONITOR | 號誌綠 | R3.3 |
-| CROSSING | `EV_IR_EXIT` | IDLE | 柵欄升起、警示關 | R2.2 |
+| EMERGENCY（受困觸發，`emergency_by_button == false`） | `EV_CLEAR` | MONITOR | 號誌綠 | R3.3、R4.2 |
+| EMERGENCY | `EV_IR_ENTRY` | CROSSING | 柵欄放下、警示開、受困偵測關；號誌維持紅；`emergency_by_button = false` | R3.6 |
+| CROSSING | `EV_IR_EXIT` | IDLE | 柵欄升起、警示關、號誌綠 | R2.2 |
 | 非 FAILSAFE | `EV_BUTTON` | EMERGENCY | 號誌紅、`emergency_by_button = true` | R4.1 |
 | 任何狀態 | `EV_FAULT` | FAILSAFE | 柵欄放下、警示開、號誌紅、受困偵測關 | R5.1 |
 | FAILSAFE | 任何事件 | FAILSAFE | 無 | R5.4 |
 
-Q1、Q2 決定後補進此表。
+Q1 決定後補進此表（Q2、Q5 已於 12/10 決定，見 R3.6、R2.4）。
+
+- 進入 CROSSING 的三條路徑（R2.4、R3.5、R3.6）不論從哪裡進來，結果都是「柵欄放下、警示開、受困偵測關」；只對可能尚未成立的輸出下令，重複下令同一值無副作用。
+- CROSSING → IDLE 一律設號誌綠：走 R3.6 時號誌在通過期間為紅燈；走一般路徑時本來就是綠燈，重設無副作用。
 
 ### 2.2 obstacle_filter（R3.1、R3.3）
 

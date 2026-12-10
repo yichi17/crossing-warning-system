@@ -75,8 +75,48 @@ void fsm_handle_event(fsm_t *f, const event_t *ev, uint32_t now_ms, fsm_actions_
         }
         break;
 
+    case ST_WARNING:
+        if (ev->type == EV_IR_ENTRY) { /* R2.4（Q5）：列車提早抵達，立即放下柵欄 */
+            enter_state(f, ST_CROSSING, out);
+            set_gate(out, GATE_DOWN_DEG);
+        }
+        break;
+
+    case ST_MONITOR:
+        if (ev->type == EV_OBSTACLE) { /* R3.2：受困偵測維持開啟（R3.1） */
+            f->emergency_by_button = false;
+            enter_state(f, ST_EMERGENCY, out);
+            set_signal(out, HW_SIG_RED);
+        } else if (ev->type == EV_IR_ENTRY) { /* R3.5 */
+            enter_state(f, ST_CROSSING, out);
+            set_obstacle_check(out, false);
+        }
+        break;
+
+    case ST_EMERGENCY:
+        if (ev->type == EV_CLEAR && !f->emergency_by_button) { /* R3.3；按鈕觸發不自動解除（R4.2） */
+            enter_state(f, ST_MONITOR, out);
+            set_signal(out, HW_SIG_GREEN);
+        } else if (ev->type == EV_IR_ENTRY) { /* R3.6（Q2）：列車未及停車；號誌維持紅燈 */
+            f->emergency_by_button = false;
+            enter_state(f, ST_CROSSING, out);
+            set_gate(out, GATE_DOWN_DEG);
+            set_alarm(out, true);
+            set_obstacle_check(out, false);
+        }
+        break;
+
+    case ST_CROSSING:
+        if (ev->type == EV_IR_EXIT) { /* R2.2：號誌一律轉綠（R3.6 路徑時為紅） */
+            enter_state(f, ST_IDLE, out);
+            set_gate(out, GATE_UP_DEG);
+            set_alarm(out, false);
+            set_signal(out, HW_SIG_GREEN);
+        }
+        break;
+
     default:
-        /* 其餘轉移於 T4～T6 加入；未列在轉移表的組合一律忽略 */
+        /* EV_BUTTON、EV_FAULT 與 FAILSAFE 於 T6 加入；未列在轉移表的組合一律忽略 */
         break;
     }
 }
