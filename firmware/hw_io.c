@@ -63,6 +63,8 @@ void hw_buzzer_set(bool on) {
 
 static void button_isr(uint gpio, uint32_t events) {
     if (gpio != HW_PIN_BUTTON || !(events & GPIO_IRQ_EDGE_FALL)) return;
+    // 放開按鈕時的彈跳也會產生下降邊緣；此時腳位已回到高電位，不是真正的按下（12/10 接線測試發現）
+    if (gpio_get(HW_PIN_BUTTON) != 0) return;
     uint32_t now = to_ms_since_boot(get_absolute_time());
     if (now - last_press_ms < HW_BUTTON_DEBOUNCE_MS) return;  // 彈跳，忽略
     last_press_ms = now;
