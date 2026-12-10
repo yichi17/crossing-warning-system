@@ -38,3 +38,4 @@ endfunction()
 
 crossing_add_test(test_sanity)
 crossing_add_test(test_obstacle_filter)
+crossing_add_test(test_tof_monitor)
