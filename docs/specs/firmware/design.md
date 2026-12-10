@@ -47,11 +47,19 @@ typedef struct {
     bool        set_obstacle_check; bool obstacle_check_on;
 } fsm_actions_t;
 
-void fsm_init(fsm_t *f, bool after_watchdog_reset);                       /* R5.3 */
+void fsm_init(fsm_t *f, bool after_watchdog_reset, fsm_actions_t *out);  /* R5.3；out 填入初始狀態的完整輸出 */
 void fsm_handle_event(fsm_t *f, const event_t *ev, uint32_t now_ms, fsm_actions_t *out);
 void fsm_tick(fsm_t *f, uint32_t now_ms, fsm_actions_t *out);            /* 警示計時（R2.1） */
-const char *fsm_state_name(fsm_state_t s);                               /* 給 STATE 訊息 */
+const char *fsm_state_name(fsm_state_t s);                               /* 給 STATE 訊息；不合法的值回 "UNKNOWN" */
 ```
+
+- `fsm_actions_t` 中只有設了旗標（`set_*`）的輸出需要改變，其餘維持原樣。`fsm_handle_event`、`fsm_tick` 每次呼叫先把 `out` 清為全 0。
+- `fsm_init` 的 `out` 會設定**所有**輸出與 `state_changed = true`，讓開機時實體元件與模擬器都有明確的初始值，並送出第一則 `STATE`：
+
+| 初始狀態 | 條件 | 柵欄 | 警示 | 號誌 | 受困偵測 |
+| --- | --- | --- | --- | --- | --- |
+| IDLE | 一般開機 | `GATE_UP_DEG` | 關 | 綠 | 關 |
+| FAILSAFE | watchdog 造成的重新開機（R5.3） | `GATE_DOWN_DEG` | 開 | 紅 | 關 |
 
 狀態轉移表（未列出的組合一律忽略）：
 
