@@ -13,6 +13,7 @@
 static uint servo_slice;
 static hw_button_cb_t button_cb = NULL;
 static volatile uint32_t last_press_ms = 0;
+static volatile uint32_t last_release_ms = 0;
 
 static void out_pin_init(uint pin) {
     gpio_init(pin);
@@ -62,11 +63,17 @@ void hw_buzzer_set(bool on) {
 }
 
 static void button_isr(uint gpio, uint32_t events) {
-    if (gpio != HW_PIN_BUTTON || !(events & GPIO_IRQ_EDGE_FALL)) return;
-    // 放開按鈕時的彈跳也會產生下降邊緣；此時腳位已回到高電位，不是真正的按下（12/10 接線測試發現）
-    if (gpio_get(HW_PIN_BUTTON) != 0) return;
+    if (gpio != HW_PIN_BUTTON) return;
     uint32_t now = to_ms_since_boot(get_absolute_time());
-    if (now - last_press_ms < HW_BUTTON_DEBOUNCE_MS) return;  // 彈跳，忽略
+    // 放開（上升邊緣）只記錄時間。放開瞬間的彈跳也會產生下降邊緣，
+    // 且距按下常已超過 50 ms，只看「距上次按下」無法濾除（12/10 接線測試發現）
+    if (events & GPIO_IRQ_EDGE_RISE) {
+        last_release_ms = now;
+        return;
+    }
+    if (!(events & GPIO_IRQ_EDGE_FALL)) return;
+    if (now - last_release_ms < HW_BUTTON_DEBOUNCE_MS) return; // 剛放開：放開時的彈跳，忽略
+    if (now - last_press_ms < HW_BUTTON_DEBOUNCE_MS) return;   // 剛按下：按下時的彈跳，忽略
     last_press_ms = now;
     if (button_cb) button_cb();
 }
@@ -78,5 +85,7 @@ void hw_button_init(hw_button_cb_t cb) {
     gpio_pull_up(HW_PIN_BUTTON);
     // 注意：Pico SDK 的 GPIO 中斷回呼全晶片只有一個，
     // 若其他模組也要用 GPIO 中斷，需改成共用分派。
-    gpio_set_irq_enabled_with_callback(HW_PIN_BUTTON, GPIO_IRQ_EDGE_FALL, true, button_isr);
+    // 下降邊緣 = 按下；上升邊緣 = 放開（用來濾除放開時的彈跳）
+    gpio_set_irq_enabled_with_callback(HW_PIN_BUTTON, GPIO_IRQ_EDGE_FALL | GPIO_IRQ_EDGE_RISE,
+                                       true, button_isr);
 }
