@@ -23,7 +23,7 @@ static void fill_out_with_stale_values(void)
     out.set_alarm          = true;
     out.alarm_on           = true;
     out.set_signal         = true;
-    out.signal             = SIG_RED;
+    out.signal             = HW_SIG_RED;
     out.set_obstacle_check = true;
     out.obstacle_check_on  = true;
 }
@@ -65,7 +65,7 @@ static void test_init_normal_outputs(void)
     TEST_ASSERT_TRUE(out.set_alarm);
     TEST_ASSERT_FALSE(out.alarm_on);
     TEST_ASSERT_TRUE(out.set_signal);
-    TEST_ASSERT_EQUAL_INT(SIG_GREEN, out.signal);
+    TEST_ASSERT_EQUAL_INT(HW_SIG_GREEN, out.signal);
     TEST_ASSERT_TRUE(out.set_obstacle_check);
     TEST_ASSERT_FALSE(out.obstacle_check_on);
 }
@@ -83,7 +83,7 @@ static void test_init_after_watchdog_enters_failsafe(void)
     TEST_ASSERT_TRUE(out.set_alarm);
     TEST_ASSERT_TRUE(out.alarm_on);
     TEST_ASSERT_TRUE(out.set_signal);
-    TEST_ASSERT_EQUAL_INT(SIG_RED, out.signal);
+    TEST_ASSERT_EQUAL_INT(HW_SIG_RED, out.signal);
     TEST_ASSERT_TRUE(out.set_obstacle_check);
     TEST_ASSERT_FALSE(out.obstacle_check_on);
 }

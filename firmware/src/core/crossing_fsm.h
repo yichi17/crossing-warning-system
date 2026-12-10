@@ -11,7 +11,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "events.h" /* event_t、signal_t */
+#include "events.h" /* event_t */
+#include "hw_io.h"  /* hw_signal_t（只用標準型別，不含 Pico SDK） */
 
 typedef enum { ST_IDLE, ST_WARNING, ST_MONITOR, ST_EMERGENCY, ST_CROSSING, ST_FAILSAFE } fsm_state_t;
 
@@ -27,7 +28,7 @@ typedef struct {
     fsm_state_t new_state;
     bool        set_gate;           int      gate_deg;
     bool        set_alarm;          bool     alarm_on; /* 警示燈閃爍 + 警鈴 */
-    bool        set_signal;         signal_t signal;
+    bool        set_signal;         hw_signal_t signal;
     bool        set_obstacle_check; bool     obstacle_check_on;
 } fsm_actions_t;
 

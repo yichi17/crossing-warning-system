@@ -29,7 +29,7 @@ static void set_alarm(fsm_actions_t *out, bool on)
     out->alarm_on  = on;
 }
 
-static void set_signal(fsm_actions_t *out, signal_t s)
+static void set_signal(fsm_actions_t *out, hw_signal_t s)
 {
     out->set_signal = true;
     out->signal     = s;
@@ -51,13 +51,13 @@ void fsm_init(fsm_t *f, bool after_watchdog_reset, fsm_actions_t *out)
         enter_state(f, ST_FAILSAFE, out);
         set_gate(out, GATE_DOWN_DEG);
         set_alarm(out, true);
-        set_signal(out, SIG_RED);
+        set_signal(out, HW_SIG_RED);
         set_obstacle_check(out, false);
     } else {
         enter_state(f, ST_IDLE, out);
         set_gate(out, GATE_UP_DEG);
         set_alarm(out, false);
-        set_signal(out, SIG_GREEN);
+        set_signal(out, HW_SIG_GREEN);
         set_obstacle_check(out, false);
     }
 }
