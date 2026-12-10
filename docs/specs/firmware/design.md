@@ -54,6 +54,7 @@ const char *fsm_state_name(fsm_state_t s);                               /* 給 
 ```
 
 - `fsm_actions_t` 中只有設了旗標（`set_*`）的輸出需要改變，其餘維持原樣。`fsm_handle_event`、`fsm_tick` 每次呼叫先把 `out` 清為全 0。
+- `fsm_tick` 的計時條件：`(int32_t)(now_ms - warn_start_ms) >= WARNING_DELAY_MS`。R2.1 為「**達到**」，剛好等於即轉移（與 R5.1「超過」的 `tof_monitor` 不同）；以有號數差值處理溢位，`now_ms` 早於 `warn_start_ms` 時不轉移（不提早放下柵欄）。
 - `fsm_init` 的 `out` 會設定**所有**輸出與 `state_changed = true`，讓開機時實體元件與模擬器都有明確的初始值，並送出第一則 `STATE`：
 
 | 初始狀態 | 條件 | 柵欄 | 警示 | 號誌 | 受困偵測 |
@@ -113,6 +114,7 @@ bool tof_monitor_timed_out(const tof_monitor_t *m, uint32_t now_ms);     /* 超�
 | SafetyTask | 中 | 每 100 ms | 檢查 ToF 逾時與各 task 心跳；全部正常才 `watchdog_update()` | R5.1、R5.2 |
 | CommTask | 最低 | 紀錄佇列 + 每 1 s | Wi-Fi 連線、MQTT 發布；失敗只重試不影響其他 task | R6 |
 
+- **CrossingTask 的迴圈**：等待事件最多 20 ms；收到事件就處理，且**每一圈都呼叫 `fsm_tick`**，不只在等待逾時時呼叫，避免事件密集（如每 50 ms 一筆 `EV_TOF_SAMPLE`）時延後 WARNING → MONITOR 的轉移。
 - **共享狀態**：「警示是否開啟」「受困偵測是否開啟」以 `volatile` 旗標加臨界區保護，由 CrossingTask 寫入、其他 task 讀取。
 - **輸出層 `out.c`**（R7.1）：`out_gate()`、`out_alarm()`、`out_signal()`、`out_state()` 等，每個函式同時呼叫 `hw_io_*` 與 `sim_link_send_*`。
 - **序列埠的 RX**：`sim_link_poll()` 不會阻塞，由 RTOS 層的 task 每 1～5 ms 呼叫；`sim_link` 解析後呼叫開機時以 `sim_link_init(sink)` 註冊的回呼，回呼內呼叫 `event_post()`（第 5.2 節）；`TOF` 讀值轉成 `EV_TOF_SAMPLE` 事件（依計畫書，所有事件共用同一個佇列）。

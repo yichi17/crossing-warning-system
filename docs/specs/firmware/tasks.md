@@ -20,7 +20,7 @@
 ## 階段 1：core 純邏輯（12/3～12/5，皆【電腦】）
 
 - [x] **T3 狀態機骨架**：`fsm_init`、`fsm_state_name`、IDLE → WARNING（R1.1）、`fsm_init(after_watchdog_reset=true)` 進入 FAILSAFE（R5.3）
-- [ ] **T4 警示計時**：`fsm_tick` 實作 WARNING → MONITOR（R2.1），含「時間未到不轉移」的測試
+- [x] **T4 警示計時**：`fsm_tick` 實作 WARNING → MONITOR（R2.1），含「時間未到不轉移」的測試
 - [ ] **T5 主要轉移**：MONITOR → EMERGENCY／CROSSING、EMERGENCY → MONITOR、CROSSING → IDLE（R2.2、R3.2、R3.3、R3.5）
 - [ ] **T6 按鈕與故障**：`EV_BUTTON`（R4.1、R4.2）、`EV_FAULT` 與 FAILSAFE 忽略所有事件（R5.1、R5.4）
 - [x] **T7 obstacle_filter**：連續 N 筆判定、只在狀態改變時回報、門檻邊界值（R3.1、R3.3）
