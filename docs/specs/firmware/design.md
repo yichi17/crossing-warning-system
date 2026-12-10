@@ -131,6 +131,7 @@ bool tof_monitor_timed_out(const tof_monitor_t *m, uint32_t now_ms);     /* 超�
   - FreeRTOS 以**單核**（`configNUMBER_OF_CORES 1`）執行，heap_4、tick 1 ms，設定於 `src/rtos/FreeRTOSConfig.h`；啟用堆疊溢位與記憶體不足 hook（印出 `LOG,FATAL,…` 後 `panic()`）。
   - `src/core/` 編成靜態函式庫 `crossing_core`（與電腦端測試同一批檔案）；`hw_io.c`、`sim_link.c` 與 `src/rtos/` 編進執行檔 `crossing`。
   - 板載 LED 經 CYW43 控制，連結 `pico_cyw43_arch_sys_freertos`；`cyw43_arch_init()` 須在排程器啟動後於 task 內呼叫。T13 加入 MQTT 時改為 `pico_cyw43_arch_lwip_sys_freertos`。
+- **接線測試韌體 `crossing_hwtest`**（T9a）：與 `crossing` 同一個 `CMakeLists.txt`，`cmake --build build` 一併產生 `build/crossing_hwtest.uf2`。只連結 `hw_io.c`，不含 FreeRTOS、狀態機與 `sim_link`，把變因限縮在接線與 `hw_io.c`；自動循環驅動每個元件並以 `LOG,HWTEST,…` 說明應看到的結果，按鈕事件記錄累計次數與間隔（中斷只記時間，主迴圈列印）。換元件、搬動麵包板或 Demo 前可重複使用；測完燒回 `crossing.uf2`。
 - **電腦端測試**：`firmware/test/CMakeLists.txt` 只編譯 `src/core/*.c` 與 `test/*.c`，使用 Unity 測試框架（以 CMake FetchContent 取得）；以 `ctest` 執行。
 - **測試對應**：第 2.1 節轉移表的每一列至少一個測試；`obstacle_filter`、`tof_monitor` 的門檻與邊界各至少一個測試。
 - **量測**：`EVT` 訊息附 `time_us_64()` 時間戳；必要時以 GP26／GP27 翻轉電位供邏輯分析儀量測。
@@ -180,7 +181,8 @@ firmware/
 ├─ hw_io.c、sim_link.c/.h   吳柏霖交付，黃羿齊維護
 ├─ src/
 │  ├─ core/            crossing_fsm.c/.h、obstacle_filter.c/.h、tof_monitor.c/.h、config.h
-│  └─ rtos/            main.c、tasks.c、out.c、safety.c、comm.c、FreeRTOSConfig.h
+│  ├─ rtos/            main.c、tasks.c、out.c、safety.c、comm.c、FreeRTOSConfig.h
+│  └─ hwtest/          hwtest_main.c（接線測試韌體 crossing_hwtest，T9a）
 └─ test/
    ├─ CMakeLists.txt
    ├─ test_crossing_fsm.c、test_obstacle_filter.c、test_tof_monitor.c、test_sim_link.c

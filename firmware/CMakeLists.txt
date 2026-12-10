@@ -58,3 +58,21 @@ target_compile_definitions(crossing PRIVATE CYW43_LWIP=0)
 pico_enable_stdio_usb(crossing 1)    # design.md 第 4 節：USB stdio 開
 pico_enable_stdio_uart(crossing 0)   #                    UART stdio 關
 pico_add_extra_outputs(crossing)     # 產生 crossing.uf2、.hex、.bin、.dis
+
+# ---- 接線測試韌體（T9a）：只用 hw_io，不含 FreeRTOS 與狀態機 ----
+# 產出 build/crossing_hwtest.uf2；依序驅動每個元件並從 USB 序列埠說明應看到的結果
+add_executable(crossing_hwtest
+  src/hwtest/hwtest_main.c
+  hw_io.c
+)
+target_include_directories(crossing_hwtest PRIVATE ${CMAKE_CURRENT_LIST_DIR})
+set_source_files_properties(src/hwtest/hwtest_main.c
+  PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra")
+target_link_libraries(crossing_hwtest PRIVATE
+  pico_stdlib
+  hardware_pwm
+  hardware_clocks
+)
+pico_enable_stdio_usb(crossing_hwtest 1)
+pico_enable_stdio_uart(crossing_hwtest 0)
+pico_add_extra_outputs(crossing_hwtest)
