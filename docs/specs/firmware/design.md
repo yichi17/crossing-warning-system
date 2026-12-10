@@ -127,7 +127,10 @@ bool tof_monitor_timed_out(const tof_monitor_t *m, uint32_t now_ms);     /* 超�
 
 ## 4. 建置與測試設計
 
-- **韌體**：`firmware/CMakeLists.txt` 使用 `pico_sdk_import.cmake` 與 FreeRTOS-Kernel 的 RP2350 port（社群支援 port，實際匯入路徑在 T9 建置時確認）；`PICO_BOARD=pico2_w`；啟用 USB stdio、關閉 UART stdio。
+- **韌體**：`firmware/CMakeLists.txt` 使用 `pico_sdk_import.cmake`（取自 Pico SDK 2.2.0 `external/`）與 `FreeRTOS_Kernel_import.cmake`（取自 raspberrypi/FreeRTOS-Kernel 的 `portable/ThirdParty/GCC/RP2350_ARM_NTZ/`，依 `PICO_BOARD` 自動選用 `RP2350_ARM_NTZ` port）；兩者分別讀取 `PICO_SDK_PATH`、`FREERTOS_KERNEL_PATH`。`PICO_BOARD=pico2_w`；啟用 USB stdio、關閉 UART stdio。
+  - FreeRTOS 以**單核**（`configNUMBER_OF_CORES 1`）執行，heap_4、tick 1 ms，設定於 `src/rtos/FreeRTOSConfig.h`；啟用堆疊溢位與記憶體不足 hook（印出 `LOG,FATAL,…` 後 `panic()`）。
+  - `src/core/` 編成靜態函式庫 `crossing_core`（與電腦端測試同一批檔案）；`hw_io.c`、`sim_link.c` 與 `src/rtos/` 編進執行檔 `crossing`。
+  - 板載 LED 經 CYW43 控制，連結 `pico_cyw43_arch_sys_freertos`；`cyw43_arch_init()` 須在排程器啟動後於 task 內呼叫。T13 加入 MQTT 時改為 `pico_cyw43_arch_lwip_sys_freertos`。
 - **電腦端測試**：`firmware/test/CMakeLists.txt` 只編譯 `src/core/*.c` 與 `test/*.c`，使用 Unity 測試框架（以 CMake FetchContent 取得）；以 `ctest` 執行。
 - **測試對應**：第 2.1 節轉移表的每一列至少一個測試；`obstacle_filter`、`tof_monitor` 的門檻與邊界各至少一個測試。
 - **量測**：`EVT` 訊息附 `time_us_64()` 時間戳；必要時以 GP26／GP27 翻轉電位供邏輯分析儀量測。
@@ -172,6 +175,7 @@ void sim_link_send_evt(const char *name, uint64_t t_us);
 ```text
 firmware/
 ├─ CMakeLists.txt
+├─ pico_sdk_import.cmake、FreeRTOS_Kernel_import.cmake   建置匯入檔（T9）
 ├─ events.h、hw_io.h   共用介面
 ├─ hw_io.c、sim_link.c/.h   吳柏霖交付，黃羿齊維護
 ├─ src/
@@ -179,5 +183,6 @@ firmware/
 │  └─ rtos/            main.c、tasks.c、out.c、safety.c、comm.c、FreeRTOSConfig.h
 └─ test/
    ├─ CMakeLists.txt
-   └─ test_crossing_fsm.c、test_obstacle_filter.c、test_tof_monitor.c
+   ├─ test_crossing_fsm.c、test_obstacle_filter.c、test_tof_monitor.c、test_sim_link.c
+   └─ stubs/           Pico SDK 替身（只給 test_sim_link 使用）
 ```
