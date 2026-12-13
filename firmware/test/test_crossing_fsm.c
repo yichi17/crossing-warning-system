@@ -759,6 +759,22 @@ static void test_scenario_sensor_fault(void)
     run_steps(steps, (int)(sizeof steps / sizeof steps[0]));
 }
 
+/* ===== T10：事件名稱（輸出層的 EVT 訊息使用） ===== */
+
+/* T10-1. 8 種事件名稱為去掉 EV_ 前綴，與 docs/protocol.md 的 EVT 一致；不合法的值回 UNKNOWN */
+static void test_event_names_match_protocol(void)
+{
+    TEST_ASSERT_EQUAL_STRING("IR_APPROACH", fsm_event_name(EV_IR_APPROACH));
+    TEST_ASSERT_EQUAL_STRING("IR_ENTRY", fsm_event_name(EV_IR_ENTRY));
+    TEST_ASSERT_EQUAL_STRING("IR_EXIT", fsm_event_name(EV_IR_EXIT));
+    TEST_ASSERT_EQUAL_STRING("TOF_SAMPLE", fsm_event_name(EV_TOF_SAMPLE));
+    TEST_ASSERT_EQUAL_STRING("OBSTACLE", fsm_event_name(EV_OBSTACLE));
+    TEST_ASSERT_EQUAL_STRING("CLEAR", fsm_event_name(EV_CLEAR));
+    TEST_ASSERT_EQUAL_STRING("BUTTON", fsm_event_name(EV_BUTTON));
+    TEST_ASSERT_EQUAL_STRING("FAULT", fsm_event_name(EV_FAULT));
+    TEST_ASSERT_EQUAL_STRING("UNKNOWN", fsm_event_name((event_type_t)99));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -811,5 +827,7 @@ int main(void)
     RUN_TEST(test_scenario_emergency_button_known_q1);
     RUN_TEST(test_button_in_crossing_blocks_exit_known_q1);
     RUN_TEST(test_scenario_sensor_fault);
+    /* T10 */
+    RUN_TEST(test_event_names_match_protocol);
     return UNITY_END();
 }

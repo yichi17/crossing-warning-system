@@ -46,4 +46,7 @@ void fsm_tick(fsm_t *f, uint32_t now_ms, fsm_actions_t *out);
 /* 狀態名稱，與 docs/protocol.md 的 STATE 訊息一致；不合法的值回 "UNKNOWN"。 */
 const char *fsm_state_name(fsm_state_t s);
 
+/* 事件名稱（去掉 EV_ 前綴），與 docs/protocol.md 的 EVT 訊息一致；不合法的值回 "UNKNOWN"。 */
+const char *fsm_event_name(event_type_t t);
+
 #endif /* CROSSING_FSM_H */

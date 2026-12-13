@@ -32,6 +32,7 @@ target_compile_options(crossing_core PRIVATE -Wall -Wextra -Wpedantic)
 # ---- 韌體主程式 ----
 add_executable(crossing
   src/rtos/main.c
+  src/rtos/out.c                     # 輸出層（R7.1）；T11 起由各 task 呼叫
   hw_io.c                            # 吳柏霖交付
   sim_link.c                         # 吳柏霖交付
 )
@@ -40,7 +41,7 @@ target_include_directories(crossing PRIVATE
   ${CMAKE_CURRENT_LIST_DIR}
 )
 # 只對本專案的檔案開警告；SDK 與 FreeRTOS 的原始碼不受影響
-set_source_files_properties(src/rtos/main.c hw_io.c sim_link.c
+set_source_files_properties(src/rtos/main.c src/rtos/out.c hw_io.c sim_link.c
   PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra")
 target_link_libraries(crossing PRIVATE
   crossing_core
