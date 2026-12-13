@@ -55,3 +55,25 @@ target_include_directories(test_sim_link PRIVATE
 target_compile_options(test_sim_link PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(test_sim_link PRIVATE unity)
 add_test(NAME test_sim_link COMMAND test_sim_link)
+
+# 輸出層 out.c（T10）：FreeRTOS mutex 與 hw_io 用替身，sim_link 用吳柏霖交付的真實版本，
+# 檢查實際送出的序列埠字串（R7.1）。替身只加在這個測試的 include 路徑。
+add_executable(test_out
+  ${CMAKE_CURRENT_SOURCE_DIR}/test_out.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/stubs/pico_stub.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/stubs/hw_io_fake.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/stubs/freertos/freertos_stub.c
+  ${FIRMWARE_DIR}/src/rtos/out.c
+  ${FIRMWARE_DIR}/sim_link.c
+  ${CORE_SOURCES}
+)
+target_include_directories(test_out PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/stubs
+  ${CMAKE_CURRENT_SOURCE_DIR}/stubs/freertos
+  ${FIRMWARE_DIR}/src/rtos
+  ${FIRMWARE_DIR}/src/core
+  ${FIRMWARE_DIR}
+)
+target_compile_options(test_out PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(test_out PRIVATE unity)
+add_test(NAME test_out COMMAND test_out)

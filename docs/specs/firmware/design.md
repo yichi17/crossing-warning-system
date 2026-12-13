@@ -127,7 +127,15 @@ bool tof_monitor_timed_out(const tof_monitor_t *m, uint32_t now_ms);     /* 超�
 
 - **CrossingTask 的迴圈**：等待事件最多 20 ms；收到事件就處理，且**每一圈都呼叫 `fsm_tick`**，不只在等待逾時時呼叫，避免事件密集（如每 50 ms 一筆 `EV_TOF_SAMPLE`）時延後 WARNING → MONITOR 的轉移。
 - **共享狀態**：「警示是否開啟」「受困偵測是否開啟」以 `volatile` 旗標加臨界區保護，由 CrossingTask 寫入、其他 task 讀取。
-- **輸出層 `out.c`**（R7.1）：`out_gate()`、`out_alarm()`、`out_signal()`、`out_state()` 等，每個函式同時呼叫 `hw_io_*` 與 `sim_link_send_*`。
+- **輸出層 `out.c`**（R7.1，T10）：韌體中唯一驅動實體元件與寫入 USB 序列埠的地方，介面見 `src/rtos/out.h`。
+  - 狀態類：`out_gate(deg)`、`out_lamp(left, right)`、`out_signal(s)` 在**同一個臨界區內**依序呼叫 `hw_*_set` 與 `sim_link_send_*`，使實體與模擬器一致；`out_state(s)` 只送 `STATE`（沒有實體元件）。
+  - 警鈴：`out_buzzer(on)` **只驅動實體**。協定沒有警鈴訊息，模擬器以 `LAMP` 是否交替閃爍推知警鈴（R1.2：警示燈與警鈴總是同時開關），因此不修改共用協定（12/13 決定）。
+  - 事件與除錯：`out_evt(type, t_us)` 送 `EVT,<name>,<t_us>`（R8.1），名稱由 core 的 `fsm_event_name()` 提供，`EV_TOF_SAMPLE` 不送；`out_log(fmt, …)` 自動加上 `LOG,` 前綴，內文的換行改為空白、超過 120 字元截斷，確保一筆 LOG 只佔一行。
+  - 定期重送：輸出層記住 `STATE`、`GATE`、`LAMP`、`SIG` 的目前值，`out_resend_all()` 在同一個臨界區內重送（`STATE` 尚未送過則略過），不再呼叫 `hw_io`。由哪個 task、多久呼叫一次於 T11 決定（protocol.md 提議 1 秒）。
+  - **mutex 範圍**：一把非遞迴 mutex 保護全部序列埠讀寫，包括 `out_serial_poll()`（持鎖呼叫 `sim_link_poll()`，其中回覆的 `PONG` 也受保護）。因此 `sim_link` 的事件出口在持鎖時被呼叫，**出口內不可呼叫 `out_*`**，只能把事件送進佇列。
+  - **只能在 task 中呼叫，不可在 ISR 中呼叫**（N2）。排程器啟動前（開機時的初始輸出）只有一個執行緒，不上鎖。
+  - 開機順序：`out_init()`（建立 mutex、`hw_init()`）→ `sim_link_init(sink)` → 依 `fsm_init()` 的動作輸出初始狀態 → `vTaskStartScheduler()`；由 T11 的 `main.c` 執行。
+  - **已知行為（T12 處理）**：`hw_init()` 會先把柵欄轉到升起位置；watchdog 重開機時 `fsm_init()` 隨即要求進入 FAILSAFE 放下柵欄，因此柵欄會短暫升起再放下。T12 決定是否讓 `out_init()` 接收初始角度。
 - **序列埠的 RX**：`sim_link_poll()` 不會阻塞，由 RTOS 層的 task 每 1～5 ms 呼叫；`sim_link` 解析後呼叫開機時以 `sim_link_init(sink)` 註冊的回呼，回呼內呼叫 `event_post()`（第 5.2 節）；`TOF` 讀值轉成 `EV_TOF_SAMPLE` 事件（依計畫書，所有事件共用同一個佇列）。
 - **佇列負擔**：`EV_TOF_SAMPLE` 每 50 ms 一筆，CrossingTask 收到後立即轉送，不影響緊急事件的處理；T11 實機驗證時確認事件佇列不會滿。
 
@@ -139,6 +147,7 @@ bool tof_monitor_timed_out(const tof_monitor_t *m, uint32_t now_ms);     /* 超�
   - 板載 LED 經 CYW43 控制，連結 `pico_cyw43_arch_sys_freertos`；`cyw43_arch_init()` 須在排程器啟動後於 task 內呼叫。T13 加入 MQTT 時改為 `pico_cyw43_arch_lwip_sys_freertos`。
 - **接線測試韌體 `crossing_hwtest`**（T9a）：與 `crossing` 同一個 `CMakeLists.txt`，`cmake --build build` 一併產生 `build/crossing_hwtest.uf2`。只連結 `hw_io.c`，不含 FreeRTOS、狀態機與 `sim_link`，把變因限縮在接線與 `hw_io.c`；自動循環驅動每個元件並以 `LOG,HWTEST,…` 說明應看到的結果，按鈕事件記錄累計次數與間隔（中斷只記時間，主迴圈列印）。換元件、搬動麵包板或 Demo 前可重複使用；測完燒回 `crossing.uf2`。
 - **電腦端測試**：`firmware/test/CMakeLists.txt` 只編譯 `src/core/*.c` 與 `test/*.c`，使用 Unity 測試框架（以 CMake FetchContent 取得）；以 `ctest` 執行。
+  - `test_sim_link`、`test_out` 另外加入 `test/stubs/` 的替身（Pico SDK 的 `printf`／`getchar`、FreeRTOS 的 mutex 與排程器狀態、`hw_io`），替身只加在這兩個測試的 include 路徑，不影響 core 的純 C 檢查。`test_out` 使用吳柏霖交付的真實 `sim_link.c`，檢查實際送出的序列埠字串，並檢查每一行輸出與每次 `hw_io` 呼叫都在持有 mutex 時發生。
 - **測試對應**：第 2.1 節轉移表的每一列至少一個測試；`obstacle_filter`、`tof_monitor` 的門檻與邊界各至少一個測試。
 - **量測**：`EVT` 訊息附 `time_us_64()` 時間戳；必要時以 GP26／GP27 翻轉電位供邏輯分析儀量測。
 
@@ -191,6 +200,6 @@ firmware/
 │  └─ hwtest/          hwtest_main.c（接線測試韌體 crossing_hwtest，T9a）
 └─ test/
    ├─ CMakeLists.txt
-   ├─ test_crossing_fsm.c、test_obstacle_filter.c、test_tof_monitor.c、test_sim_link.c
-   └─ stubs/           Pico SDK 替身（只給 test_sim_link 使用）
+   ├─ test_crossing_fsm.c、test_obstacle_filter.c、test_tof_monitor.c、test_sim_link.c、test_out.c
+   └─ stubs/           替身：Pico SDK（pico/、pico_stub.c）、FreeRTOS（freertos/）、hw_io（hw_io_fake.c）
 ```

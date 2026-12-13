@@ -38,9 +38,9 @@
 - [ ] **T6a Q1 按鈕解除方式** 【電腦 + 實機】（T11 前完成；可能修改共用介面 `hw_io.h`、`events.h` 或協定，需同步更新兩端與 `design.md`）
   - 內容：決定按鈕觸發的 `EMERGENCY` 如何解除（例如長按 2 秒），補進 `design.md` 轉移表；處理 T6 測試中註明的兩個已知行為（Demo 3 停在 `EMERGENCY`、在 `CROSSING` 按下後柵欄不升起）
   - 驗證：新增的測試先失敗、實作後全部通過；T6 的已知行為測試改為新的正確轉移
-- [ ] **T10 輸出層與替身** 【電腦】
-  - 內容：`out.c`；在吳柏霖的 `hw_io`、`sim_link` 完成前，先用只印 `LOG,` 的替身實作
-  - 驗證：韌體編譯成功
+- [x] **T10 輸出層** 【電腦】（12/13 完成：電腦端測試與韌體編譯通過；實機行為於 T11 驗證）
+  - 內容：`src/rtos/out.c`／`out.h`，直接使用吳柏霖交付的 `hw_io`、`sim_link`（原訂的替身已不需要）；core 新增 `fsm_event_name()`
+  - 驗證：電腦端測試 `test_out`（FreeRTOS mutex 與 `hw_io` 用替身、`sim_link` 用真實版本）檢查實體與序列埠輸出一致、每一行都在 mutex 內送出；韌體編譯成功。主程式尚未呼叫，實機行為於 T11 驗證
 - [ ] **T11 主要 tasks** 【電腦 + 實機】
   - 內容：CrossingTask、ObstacleTask、GateTask、AlarmTask，以及 `event_post()`／`event_post_from_isr()` 實作
   - 驗證：【實機】用序列埠終端機手動輸入 `IR,A,1`、`TOF,…`，觀察回傳的 `STATE`、`GATE`、`LAMP`、`SIG` 符合轉移表

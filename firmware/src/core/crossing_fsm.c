@@ -180,3 +180,18 @@ const char *fsm_state_name(fsm_state_t s)
     }
     return "UNKNOWN";
 }
+
+const char *fsm_event_name(event_type_t t)
+{
+    switch (t) {
+    case EV_IR_APPROACH: return "IR_APPROACH";
+    case EV_IR_ENTRY:    return "IR_ENTRY";
+    case EV_IR_EXIT:     return "IR_EXIT";
+    case EV_TOF_SAMPLE:  return "TOF_SAMPLE";
+    case EV_OBSTACLE:    return "OBSTACLE";
+    case EV_CLEAR:       return "CLEAR";
+    case EV_BUTTON:      return "BUTTON";
+    case EV_FAULT:       return "FAULT";
+    }
+    return "UNKNOWN";
+}
