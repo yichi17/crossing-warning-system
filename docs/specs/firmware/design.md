@@ -168,7 +168,7 @@ bool tof_monitor_timed_out(const tof_monitor_t *m, uint32_t now_ms);     /* 超�
 
 ### 5.1 序列埠與 MQTT 協定（`docs/protocol.md`）
 
-照計畫書「介面一」「介面三」，另補充：除錯輸出以 `LOG,` 開頭、`PONG` 由 `sim_link` 直接回覆、`EVT` 的事件名稱；待決事項（含 Q3 的 `RESET`）列在該檔第三節。
+照計畫書「介面一」「介面三」，另補充：除錯輸出以 `LOG,` 開頭、`PONG` 由 `sim_link` 直接回覆、`EVT` 的事件名稱；待決事項（含 Q3 的 `RESET`）列在該檔第三節。第四節為模擬器假設（12/17 由戴卓彥交付的 `simulator/` 整理）：ToF 範圍 0–8190（8190 = 無目標）、場景幾何與時序，以及情境 1–5 與韌體目前的對應；只補充、不改第一、二節的格式。
 
 ### 5.2 `firmware/events.h`
 
