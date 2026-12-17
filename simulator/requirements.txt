@@ -1,0 +1,4 @@
+pygame-ce==2.5.*
+pyserial==3.5
+paho-mqtt==2.1.*
+pytest==8.*
