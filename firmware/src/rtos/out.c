@@ -44,7 +44,7 @@ static void unlock(bool locked)
 void out_init(void)
 {
     serial_mutex = xSemaphoreCreateMutex();
-    configASSERT(serial_mutex != NULL);
+    configASSERT(serial_mutex != NULL); /* Release 編譯時不檢查；配置失敗會先由 vApplicationMallocFailedHook panic */
 
     hw_init(); /* 柵欄升起、警示燈滅、號誌滅、警鈴關（hw_io.h） */
     cur.state_known = false;
@@ -94,6 +94,9 @@ void out_signal(hw_signal_t s)
 
 void out_buzzer(bool on)
 {
+#ifdef CROSSING_MUTE_BUZZER
+    on = false; /* 開發用靜音（CMake 選項 CROSSING_MUTE_BUZZER，預設關）；Demo 與量測一律用正式版本 */
+#endif
     const bool l = lock(); /* 不送序列埠，但與其他輸出維持相同的先後順序 */
     hw_buzzer_set(on);
     unlock(l);

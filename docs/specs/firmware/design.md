@@ -118,15 +118,24 @@ bool tof_monitor_timed_out(const tof_monitor_t *m, uint32_t now_ms);     /* 超�
 
 | Task | 優先權 | 觸發 | 工作 | 需求 |
 | --- | --- | --- | --- | --- |
-| CrossingTask | 最高（應用層） | 事件佇列（長度 16，所有事件共用），逾時 20 ms 以執行 `fsm_tick` | `EV_TOF_SAMPLE` 直接轉送給 ObstacleTask，不經狀態機、不送 `EVT`；其他事件呼叫 `crossing_fsm`，把動作交給輸出層，送 `EVT` | R1～R5、R8 |
-| ObstacleTask | 高 | CrossingTask 轉送的 ToF 讀值（佇列長度 8） | 每筆讀值：餵 `tof_monitor`；若受困偵測開啟則呼叫 `obstacle_filter`，結果送進事件佇列 | R3、R5.1 |
-| GateTask | 中 | 目標角度（task notification） | 每 `GATE_STEP_MS` 朝目標移動 `GATE_STEP_DEG` | R2.3 |
-| AlarmTask | 中 | 每 `LAMP_PERIOD_MS` | 警示開啟時左右交替閃爍、警鈴持續 | R1.2、R1.3 |
+| CrossingTask | 最高（應用層，5） | 事件佇列（長度 16，所有事件共用），逾時 20 ms 以執行 `fsm_tick` | `EV_TOF_SAMPLE` 直接轉送給 ObstacleTask，不經狀態機、不送 `EVT`；其他事件呼叫 `crossing_fsm`，送 `EVT`，再以 `apply_actions()` 分派動作 | R1～R5、R8 |
+| ObstacleTask | 高（4） | ObstacleTask 佇列（長度 8）：ToF 讀值與受困偵測開／關 | 受困偵測開啟時每筆讀值呼叫 `obstacle_filter`，結果送進事件佇列；`tof_monitor` 於 T12 加入 | R3、R5.1 |
+| SerialTask | 高（4） | 每 2 ms | `out_serial_poll()` 讀序列埠；每 1 s `out_resend_all()` 定期重送 | protocol.md |
+| GateTask | 中（3） | 目標角度（task notification，覆寫） | 每 `GATE_STEP_MS` 以 `gate_next_deg()` 朝目標移動 `GATE_STEP_DEG`，每步 `out_gate()`；移動中目標改變立即反向 | R2.3 |
+| AlarmTask | 中（3） | 警示開／關（task notification）＋ 每 `LAMP_PERIOD_MS` | 依 `alarm_pattern()` 左右交替、警鈴持續；開啟時立即輸出，不等週期 | R1.2、R1.3 |
 | SafetyTask | 中 | 每 100 ms | 檢查 ToF 逾時與各 task 心跳；全部正常才 `watchdog_update()` | R5.1、R5.2 |
 | CommTask | 最低 | 紀錄佇列 + 每 1 s | Wi-Fi 連線、MQTT 發布；失敗只重試不影響其他 task | R6 |
+| HeartbeatTask | 1 | 每 0.5 s | 板載 LED 閃爍；每 10 s `LOG,alive,<秒>,buzzer_muted=<0/1>,event_dropped=<n>,obst_dropped=<n>` | — |
+
+括號內為 T11 實作的優先權（`tskIDLE_PRIORITY + n`，`configMAX_PRIORITIES` 為 8）；SafetyTask、CommTask 於 T12、T13 加入。每個 task 的堆疊為 1024 words（`out_log` 使用 `vsnprintf`）。
 
 - **CrossingTask 的迴圈**：等待事件最多 20 ms；收到事件就處理，且**每一圈都呼叫 `fsm_tick`**，不只在等待逾時時呼叫，避免事件密集（如每 50 ms 一筆 `EV_TOF_SAMPLE`）時延後 WARNING → MONITOR 的轉移。
-- **共享狀態**：「警示是否開啟」「受困偵測是否開啟」以 `volatile` 旗標加臨界區保護，由 CrossingTask 寫入、其他 task 讀取。
+- **動作分派 `apply_actions()`**（CrossingTask 內）：`STATE` 與號誌直接呼叫輸出層（號誌最先，EMERGENCY 時最緊急）；柵欄目標角度與警示開／關以 task notification（`eSetValueWithOverwrite`）通知 GateTask、AlarmTask；受困偵測開／關以訊息送進 ObstacleTask 佇列。
+- **受困偵測開關走 ObstacleTask 的佇列**（12/13 修改，取代原本的 `volatile` 旗標）：開關訊息與 ToF 讀值都由 CrossingTask 依序送進同一個佇列，ObstacleTask 看到的先後順序與狀態機轉移完全一致，不會把開關前的讀值算進新的一輪。由關變開時重設 `obstacle_filter`。
+- **時間戳**：`EVT` 的 `t_us` 為事件產生的時間（`sim_link` 解析時、按鈕中斷時）；`EV_OBSTACLE`／`EV_CLEAR` 沿用確認的那一筆 ToF 讀值的時間，供 T14 計算反應時間。
+- **事件投遞**（`src/rtos/event_queue.c`）：`event_post()`、`event_post_from_isr()` 一律不等待，佇列滿時丟棄並計數，由 HeartbeatTask 的 LOG 回報。按鈕回呼在中斷中執行，只呼叫 `event_post_from_isr()`；`configMAX_SYSCALL_INTERRUPT_PRIORITY` 為 16，SDK 預設中斷優先權 0x80 低於此值，可合法使用 FromISR API。按鈕在 CrossingTask 啟動後才以 `hw_button_init()` 註冊，避免排程器啟動前的中斷要求切換 task。
+- **開機順序**（`main.c`）：`stdio_init_all()` → `out_init()` → `tasks_start(false)`（`fsm_init`、送出初始輸出、建立佇列與 tasks、`sim_link_init(event_post)`）→ HeartbeatTask → `vTaskStartScheduler()`。開機時 USB 序列埠尚未被電腦辨識，初始輸出會遺失，由每秒的定期重送補上。watchdog 重開機的判斷（R5.3）於 T12 接上。
+- **建立失敗**：Pico SDK 預設以 Release 編譯，`assert` 被關閉，`configASSERT` 不會檢查；佇列與 task 建立失敗一律明確 `panic("LOG,FATAL,…")`（記憶體不足另由 `vApplicationMallocFailedHook` panic）。
 - **輸出層 `out.c`**（R7.1，T10）：韌體中唯一驅動實體元件與寫入 USB 序列埠的地方，介面見 `src/rtos/out.h`。
   - 狀態類：`out_gate(deg)`、`out_lamp(left, right)`、`out_signal(s)` 在**同一個臨界區內**依序呼叫 `hw_*_set` 與 `sim_link_send_*`，使實體與模擬器一致；`out_state(s)` 只送 `STATE`（沒有實體元件）。
   - 警鈴：`out_buzzer(on)` **只驅動實體**。協定沒有警鈴訊息，模擬器以 `LAMP` 是否交替閃爍推知警鈴（R1.2：警示燈與警鈴總是同時開關），因此不修改共用協定（12/13 決定）。
@@ -137,7 +146,7 @@ bool tof_monitor_timed_out(const tof_monitor_t *m, uint32_t now_ms);     /* 超�
   - 開機順序：`out_init()`（建立 mutex、`hw_init()`）→ `sim_link_init(sink)` → 依 `fsm_init()` 的動作輸出初始狀態 → `vTaskStartScheduler()`；由 T11 的 `main.c` 執行。
   - **已知行為（T12 處理）**：`hw_init()` 會先把柵欄轉到升起位置；watchdog 重開機時 `fsm_init()` 隨即要求進入 FAILSAFE 放下柵欄，因此柵欄會短暫升起再放下。T12 決定是否讓 `out_init()` 接收初始角度。
 - **序列埠的 RX**：`sim_link_poll()` 不會阻塞，由 RTOS 層的 task 每 1～5 ms 呼叫；`sim_link` 解析後呼叫開機時以 `sim_link_init(sink)` 註冊的回呼，回呼內呼叫 `event_post()`（第 5.2 節）；`TOF` 讀值轉成 `EV_TOF_SAMPLE` 事件（依計畫書，所有事件共用同一個佇列）。
-- **佇列負擔**：`EV_TOF_SAMPLE` 每 50 ms 一筆，CrossingTask 收到後立即轉送，不影響緊急事件的處理；T11 實機驗證時確認事件佇列不會滿。
+- **佇列負擔**：`EV_TOF_SAMPLE` 每 50 ms 一筆，CrossingTask 收到後立即轉送，不影響緊急事件的處理；T11 實機驗證時以 HeartbeatTask LOG 的 `event_dropped`、`obst_dropped` 確認佇列不會滿。
 
 ## 4. 建置與測試設計
 
@@ -148,7 +157,9 @@ bool tof_monitor_timed_out(const tof_monitor_t *m, uint32_t now_ms);     /* 超�
 - **接線測試韌體 `crossing_hwtest`**（T9a）：與 `crossing` 同一個 `CMakeLists.txt`，`cmake --build build` 一併產生 `build/crossing_hwtest.uf2`。只連結 `hw_io.c`，不含 FreeRTOS、狀態機與 `sim_link`，把變因限縮在接線與 `hw_io.c`；自動循環驅動每個元件並以 `LOG,HWTEST,…` 說明應看到的結果，按鈕事件記錄累計次數與間隔（中斷只記時間，主迴圈列印）。換元件、搬動麵包板或 Demo 前可重複使用；測完燒回 `crossing.uf2`。
 - **電腦端測試**：`firmware/test/CMakeLists.txt` 只編譯 `src/core/*.c` 與 `test/*.c`，使用 Unity 測試框架（以 CMake FetchContent 取得）；以 `ctest` 執行。
   - `test_sim_link`、`test_out` 另外加入 `test/stubs/` 的替身（Pico SDK 的 `printf`／`getchar`、FreeRTOS 的 mutex 與排程器狀態、`hw_io`），替身只加在這兩個測試的 include 路徑，不影響 core 的純 C 檢查。`test_out` 使用吳柏霖交付的真實 `sim_link.c`，檢查實際送出的序列埠字串，並檢查每一行輸出與每次 `hw_io` 呼叫都在持有 mutex 時發生。
-- **測試對應**：第 2.1 節轉移表的每一列至少一個測試；`obstacle_filter`、`tof_monitor` 的門檻與邊界各至少一個測試。
+- **測試對應**：第 2.1 節轉移表的每一列至少一個測試；`obstacle_filter`、`tof_monitor` 的門檻與邊界各至少一個測試；`gate_motion`（R2.3）、`alarm_pattern`（R1.2、R1.3）以純 C 測試，tasks 只負責計時與呼叫。
+- **開發用靜音**：CMake 選項 `CROSSING_MUTE_BUZZER`（預設 `OFF`）。開啟時 `out_buzzer()` 一律關閉警鈴，設定時 CMake 會印出警告；HeartbeatTask 的 LOG 會顯示 `buzzer_muted=1`。Demo 與 T14 量測一律用預設的正式版本。
+- **實機情境測試 `tools/serial_scenario.py`**（T11）：只用 Python 標準函式庫，經 USB 序列埠暫代模擬器送出協定訊息，記錄每一行回傳與時間，並檢查轉移表、柵欄平順移動（每步 ≤ 3°）、警示燈交替、WARNING → MONITOR 約 3 秒、所有回傳都符合協定格式（沒有交錯）。情境：`ping`、`demo1`（正常通過）、`demo2`（車輛受困）、`demo3`（緊急按鈕，需人按實體按鈕）；Demo 4 於 T12 加入。
 - **量測**：`EVT` 訊息附 `time_us_64()` 時間戳；必要時以 GP26／GP27 翻轉電位供邏輯分析儀量測。
 
 ## 5. 共用介面（12/9 定案）
@@ -195,11 +206,13 @@ firmware/
 ├─ events.h、hw_io.h   共用介面
 ├─ hw_io.c、sim_link.c/.h   吳柏霖交付，黃羿齊維護
 ├─ src/
-│  ├─ core/            crossing_fsm.c/.h、obstacle_filter.c/.h、tof_monitor.c/.h、config.h
-│  ├─ rtos/            main.c、tasks.c、out.c、safety.c、comm.c、FreeRTOSConfig.h
+│  ├─ core/            crossing_fsm.c/.h、obstacle_filter.c/.h、tof_monitor.c/.h、gate_motion.c/.h、alarm_pattern.c/.h、config.h
+│  ├─ rtos/            main.c、tasks.c/.h、event_queue.c/.h、out.c/.h、safety.c、comm.c、FreeRTOSConfig.h
 │  └─ hwtest/          hwtest_main.c（接線測試韌體 crossing_hwtest，T9a）
 └─ test/
    ├─ CMakeLists.txt
-   ├─ test_crossing_fsm.c、test_obstacle_filter.c、test_tof_monitor.c、test_sim_link.c、test_out.c
+   ├─ test_crossing_fsm.c、test_obstacle_filter.c、test_tof_monitor.c、test_gate_motion.c、test_alarm_pattern.c、test_sim_link.c、test_out.c
    └─ stubs/           替身：Pico SDK（pico/、pico_stub.c）、FreeRTOS（freertos/）、hw_io（hw_io_fake.c）
 ```
+
+專案根目錄另有 `tools/serial_scenario.py`（實機情境測試，見第 4 節）。

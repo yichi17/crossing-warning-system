@@ -1,11 +1,10 @@
 /*
- * main.c — 韌體進入點（T9 建置骨架）
+ * main.c — 韌體進入點
  *
- * 目前只有 HeartbeatTask：板載 LED 1 Hz 閃爍，並每秒經 USB 序列埠送出 LOG,alive,<秒數>。
- * 用來確認「編譯 → 燒錄 → FreeRTOS 排程 → task 執行」整條流程。
- * T11 加入 CrossingTask 等主要 tasks 後改寫。
+ * 開機順序（design.md 第 3 節）：stdio → 輸出層 → 狀態機與 tasks → 排程器。
+ * HeartbeatTask 保留板載 LED 1 Hz 閃爍，每 10 秒以 LOG 回報執行狀態與遺失的事件數。
  */
-#include <stdio.h>
+#include <stdbool.h>
 
 #include "FreeRTOS.h"
 #include "task.h"
@@ -13,7 +12,18 @@
 #include "pico/cyw43_arch.h"
 #include "pico/stdlib.h"
 
+#include "event_queue.h"
+#include "out.h"
+#include "tasks.h"
+
 #define HEARTBEAT_HALF_PERIOD_MS 500 /* 亮 0.5 s、暗 0.5 s */
+#define HEARTBEAT_LOG_EVERY_S    10
+
+#ifdef CROSSING_MUTE_BUZZER
+#define BUZZER_MUTED 1
+#else
+#define BUZZER_MUTED 0
+#endif
 
 static void heartbeat_task(void *arg)
 {
@@ -22,20 +32,21 @@ static void heartbeat_task(void *arg)
     /* pico_cyw43_arch_sys_freertos 規定在排程器啟動後才初始化 */
     if (cyw43_arch_init() != 0) {
         for (;;) {
-            printf("LOG,FATAL,cyw43_init\n");
+            out_log("FATAL,cyw43_init");
             vTaskDelay(pdMS_TO_TICKS(1000));
         }
     }
 
-    /* USB 序列埠開機後需要一段時間才被電腦辨識，因此每秒都送，而非只在開機送一次 */
     bool       led_on  = false;
     uint32_t   seconds = 0;
     TickType_t last    = xTaskGetTickCount();
     for (;;) {
         led_on = !led_on;
         cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, led_on);
-        if (led_on) {
-            printf("LOG,alive,%lu\n", (unsigned long)++seconds);
+        if (led_on && ++seconds % HEARTBEAT_LOG_EVERY_S == 0) {
+            out_log("alive,%lu,buzzer_muted=%d,event_dropped=%lu,obst_dropped=%lu",
+                    (unsigned long)seconds, BUZZER_MUTED, (unsigned long)event_dropped_count(),
+                    (unsigned long)tasks_obstacle_dropped_count());
         }
         xTaskDelayUntil(&last, pdMS_TO_TICKS(HEARTBEAT_HALF_PERIOD_MS));
     }
@@ -44,6 +55,8 @@ static void heartbeat_task(void *arg)
 int main(void)
 {
     stdio_init_all();
+    out_init();
+    tasks_start(false); /* watchdog 重開機的判斷於 T12 接上（R5.3） */
 
     xTaskCreate(heartbeat_task, "heartbeat", 1024, NULL, tskIDLE_PRIORITY + 1, NULL);
     vTaskStartScheduler();
