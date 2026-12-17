@@ -43,7 +43,7 @@ Pico 端的處理（`sim_link`）：
 | `PONG,<seq>` | 收到 PING 時 | 回應連線檢查，seq 與收到的 PING 相同 | `PONG,12` |
 | `LOG,<文字>` | 任何時候 | （提議）除錯輸出，模擬器忽略 | `LOG,boot` |
 
-- （提議）`EVT` 的 name 為事件名稱去掉 `EV_` 前綴：`IR_APPROACH`、`IR_ENTRY`、`IR_EXIT`、`OBSTACLE`、`CLEAR`、`BUTTON`、`FAULT`。`EV_TOF_SAMPLE` 每 50 ms 一筆，不送 `EVT`。
+- （提議）`EVT` 的 name 為事件名稱去掉 `EV_` 前綴：`IR_APPROACH`、`IR_ENTRY`、`IR_EXIT`、`OBSTACLE`、`CLEAR`、`BUTTON`、`FAULT`、`BUTTON_LONG`（按鈕按住 2 秒，解除按鈕觸發的緊急狀態；12/17 新增）。`EV_TOF_SAMPLE` 每 50 ms 一筆，不送 `EVT`。
 
 ### 關鍵規則
 
@@ -148,7 +148,7 @@ Pico 端的處理（`sim_link`）：
 | --- | --- | --- |
 | 1 正常通過 | 列車出發、自動通過 | 支援 |
 | 2 車輛受困 | 自動：`GATE,90` 後 0.5 s 放入玩具車，列車停下 3 s 後移除；手動：滑鼠拖曳 | 支援；轉紅的時間餘裕見 4.4 |
-| 3 緊急按鈕 | 只派車，需現場按實體按鈕 | 按下後號誌轉紅、列車停在停車線；解除方式見 requirements.md Q1（T6a） |
+| 3 緊急按鈕 | 只派車，需現場按實體按鈕 | 按下後號誌轉紅、列車停在停車線；再按一次並按住 2 秒解除（`EVT,BUTTON_LONG`），列車接近中時回到 `MONITOR`、號誌轉綠，列車重新出發（requirements.md R4.4、R4.5） |
 | 4 ToF 故障 | 車頭過 A 光束後 `tof_silent` 30 s | ToF 逾時進入 `FAILSAFE` 於 T12 加入 |
 | 5 紅外線故障 | `ir_stuck(A,0)` 後派車 | 尚未處理：A 光束沒有遮斷時 `IDLE` 忽略 `IR,E,1`，柵欄不會放下（第三節待決事項 5、requirements.md Q4） |
 | — 重設 | 只移除模擬器上的列車與玩具車 | 模擬器沒有任何訊息能重設 Pico 的狀態（第三節待決事項 3） |

@@ -52,3 +52,5 @@ void hw_buzzer_set(bool on)
 }
 
 void hw_button_init(hw_button_cb_t cb) { (void)cb; }
+
+bool hw_button_is_pressed(void) { return false; }

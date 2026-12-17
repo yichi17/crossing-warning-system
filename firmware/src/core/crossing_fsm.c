@@ -41,6 +41,53 @@ static void set_obstacle_check(fsm_actions_t *out, bool on)
     out->obstacle_check_on  = on;
 }
 
+/* R4.5：進入 EMERGENCY 時依來源狀態判斷列車位置 */
+static train_pos_t train_pos_of(fsm_state_t s)
+{
+    switch (s) {
+    case ST_WARNING:
+    case ST_MONITOR:  return TRAIN_APPROACHING;
+    case ST_CROSSING: return TRAIN_ON_CROSSING;
+    default:          return TRAIN_NONE;
+    }
+}
+
+/* 進入 EMERGENCY（按鈕或受困觸發）：記錄列車位置，清除上一次留下的解除就緒狀態 */
+static void enter_emergency(fsm_t *f, fsm_actions_t *out)
+{
+    f->train_pos     = train_pos_of(f->state);
+    f->release_armed = false;
+    enter_state(f, ST_EMERGENCY, out);
+}
+
+/* R4.5：解除按鈕觸發的 EMERGENCY，依列車位置決定去處；四項輸出全部重新下令，號誌一律綠 */
+static void release_button_emergency(fsm_t *f, fsm_actions_t *out)
+{
+    f->emergency_by_button = false;
+    f->release_armed       = false;
+    switch (f->train_pos) {
+    case TRAIN_NONE: /* 沒有列車：回到 IDLE */
+        enter_state(f, ST_IDLE, out);
+        set_gate(out, GATE_UP_DEG);
+        set_alarm(out, false);
+        set_obstacle_check(out, false);
+        break;
+    case TRAIN_APPROACHING: /* 列車接近中：MONITOR，受困偵測重新開啟（ObstacleTask 重新計數） */
+        enter_state(f, ST_MONITOR, out);
+        set_gate(out, GATE_DOWN_DEG);
+        set_alarm(out, true);
+        set_obstacle_check(out, true);
+        break;
+    case TRAIN_ON_CROSSING: /* 列車在平交道上：CROSSING，等列車離開（R2.2） */
+        enter_state(f, ST_CROSSING, out);
+        set_gate(out, GATE_DOWN_DEG);
+        set_alarm(out, true);
+        set_obstacle_check(out, false);
+        break;
+    }
+    set_signal(out, HW_SIG_GREEN);
+}
+
 /* R5.1、R5.3：四項輸出全部重新下令，不依賴進入前的輸出狀態 */
 static void enter_failsafe(fsm_t *f, fsm_actions_t *out)
 {
@@ -57,6 +104,8 @@ void fsm_init(fsm_t *f, bool after_watchdog_reset, fsm_actions_t *out)
     clear_actions(out);
     f->warn_start_ms       = 0;
     f->emergency_by_button = false;
+    f->release_armed       = false;
+    f->train_pos           = TRAIN_NONE;
 
     if (after_watchdog_reset) { /* R5.3 */
         enter_failsafe(f, out);
@@ -82,8 +131,11 @@ void fsm_handle_event(fsm_t *f, const event_t *ev, uint32_t now_ms, fsm_actions_
         return;
     }
     if (ev->type == EV_BUTTON) {
-        if (f->state != ST_EMERGENCY) { /* R4.1：不論來源，輸出一律相同；受困偵測不變 */
-            enter_state(f, ST_EMERGENCY, out);
+        if (f->state == ST_EMERGENCY) {
+            /* R4.4：已是按鈕觸發時再按一次，之後的長按才會解除；觸發（或 R4.3 標記）的那次按壓不算 */
+            f->release_armed = f->emergency_by_button;
+        } else { /* R4.1：不論來源，輸出一律相同；受困偵測不變 */
+            enter_emergency(f, out);
             set_gate(out, GATE_DOWN_DEG);
             set_alarm(out, true);
             set_signal(out, HW_SIG_RED);
@@ -111,7 +163,7 @@ void fsm_handle_event(fsm_t *f, const event_t *ev, uint32_t now_ms, fsm_actions_
     case ST_MONITOR:
         if (ev->type == EV_OBSTACLE) { /* R3.2：受困偵測維持開啟（R3.1） */
             f->emergency_by_button = false;
-            enter_state(f, ST_EMERGENCY, out);
+            enter_emergency(f, out);
             set_signal(out, HW_SIG_RED);
         } else if (ev->type == EV_IR_ENTRY) { /* R3.5 */
             enter_state(f, ST_CROSSING, out);
@@ -129,6 +181,14 @@ void fsm_handle_event(fsm_t *f, const event_t *ev, uint32_t now_ms, fsm_actions_
             set_gate(out, GATE_DOWN_DEG);
             set_alarm(out, true);
             set_obstacle_check(out, false);
+        } else if (ev->type == EV_IR_APPROACH) { /* R4.5：只記錄列車位置，不輸出動作 */
+            if (f->train_pos == TRAIN_NONE) {
+                f->train_pos = TRAIN_APPROACHING;
+            }
+        } else if (ev->type == EV_IR_EXIT) { /* R4.5：列車已離開；按鈕觸發時仍須長按解除 */
+            f->train_pos = TRAIN_NONE;
+        } else if (ev->type == EV_BUTTON_LONG && f->emergency_by_button && f->release_armed) { /* R4.4 */
+            release_button_emergency(f, out);
         }
         break;
 
@@ -192,6 +252,7 @@ const char *fsm_event_name(event_type_t t)
     case EV_CLEAR:       return "CLEAR";
     case EV_BUTTON:      return "BUTTON";
     case EV_FAULT:       return "FAULT";
+    case EV_BUTTON_LONG: return "BUTTON_LONG";
     }
     return "UNKNOWN";
 }

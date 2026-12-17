@@ -40,5 +40,7 @@ void hw_lamp_set(bool left, bool right);    // 左、右兩組警示燈
 void hw_signal_set(hw_signal_t color);      // 軌道旁號誌
 void hw_buzzer_set(bool on);                // 有源蜂鳴器
 void hw_button_init(hw_button_cb_t cb);     // 按下瞬間觸發一次（已去彈跳）
+bool hw_button_is_pressed(void);            // 去彈跳後是否按著；hw_button_init() 前為 false。
+                                            // 只讀取變數、不碰 GPIO，可在 task 中輪詢（T6a 長按偵測）
 
 #endif // HW_IO_H

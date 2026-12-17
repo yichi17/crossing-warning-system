@@ -16,10 +16,15 @@
 
 typedef enum { ST_IDLE, ST_WARNING, ST_MONITOR, ST_EMERGENCY, ST_CROSSING, ST_FAILSAFE } fsm_state_t;
 
+/* 列車位置：只在 EMERGENCY 中使用，按鈕觸發的緊急狀態解除時依此決定去處（R4.5） */
+typedef enum { TRAIN_NONE, TRAIN_APPROACHING, TRAIN_ON_CROSSING } train_pos_t;
+
 typedef struct {
     fsm_state_t state;
     uint32_t    warn_start_ms;       /* WARNING 開始時間 */
     bool        emergency_by_button; /* R4.2：按鈕觸發不自動解除 */
+    bool        release_armed;       /* R4.4：觸發之後又按過按鈕，長按才會解除 */
+    train_pos_t train_pos;           /* R4.5：進入 EMERGENCY 時依來源設定，期間依紅外線事件更新 */
 } fsm_t;
 
 /* 只有設了旗標（set_*）的輸出需要改變，其餘維持原樣 */
