@@ -98,3 +98,8 @@ void hw_button_init(hw_button_cb_t cb) {
     gpio_set_irq_enabled_with_callback(HW_PIN_BUTTON, GPIO_IRQ_EDGE_FALL | GPIO_IRQ_EDGE_RISE,
                                        true, button_isr);
 }
+
+// T6a（黃羿齊 12/17 新增）：回傳 button_settled() 更新的穩定狀態，供長按偵測輪詢
+bool hw_button_is_pressed(void) {
+    return button_pressed;
+}
