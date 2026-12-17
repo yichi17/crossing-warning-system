@@ -7,6 +7,7 @@
 #include "task.h"
 
 #include "alarm_pattern.h"
+#include "button_hold.h"
 #include "config.h"
 #include "crossing_fsm.h"
 #include "event_queue.h"
@@ -80,12 +81,23 @@ static void apply_actions(const fsm_actions_t *a)
 
 static void on_button(void);
 
+/* 狀態機處理一個事件，送出 EVT 並分派動作 */
+static void handle_event(const event_t *ev)
+{
+    fsm_actions_t a;
+    fsm_handle_event(&fsm, ev, now_ms(), &a);
+    out_evt(ev->type, ev->t_us); /* R8.1：t_us 為事件產生的時間 */
+    apply_actions(&a);
+}
+
 static void crossing_task(void *arg)
 {
     (void)arg;
     /* 排程器啟動後才註冊按鈕：避免開機瞬間的中斷在排程器啟動前要求切換 task */
     hw_button_init(on_button);
 
+    button_hold_t hold;
+    button_hold_reset(&hold);
     fsm_actions_t a;
     for (;;) {
         event_t ev;
@@ -96,10 +108,14 @@ static void crossing_task(void *arg)
                     obst_dropped++;
                 }
             } else {
-                fsm_handle_event(&fsm, &ev, now_ms(), &a);
-                out_evt(ev.type, ev.t_us); /* R8.1：t_us 為事件產生的時間 */
-                apply_actions(&a);
+                handle_event(&ev);
             }
+        }
+        /* R4.4：每一圈輪詢按鈕（最長 FSM_TICK_MS），按住滿 BUTTON_LONG_PRESS_MS 產生 EV_BUTTON_LONG。
+         * 按下的 EV_BUTTON 由中斷投遞，一定比 2 秒後的長按先處理 */
+        if (button_hold_update(&hold, hw_button_is_pressed(), now_ms())) {
+            const event_t lp = {.type = EV_BUTTON_LONG, .value = 0, .t_us = time_us_64()};
+            handle_event(&lp);
         }
         /* 每一圈都 tick，避免 ToF 讀值密集時延後 WARNING → MONITOR（design.md 第 3 節） */
         fsm_tick(&fsm, now_ms(), &a);
@@ -127,9 +143,9 @@ static void obstacle_task(void *arg)
         xQueueReceive(obst_queue, &m, portMAX_DELAY);
         switch (m.kind) {
         case OBST_MSG_CHECK_ON:
-            if (!check_on) { /* 每次開啟都從「淨空」重新計數，不沿用上一輪 */
-                obstacle_filter_reset(&filter);
-            }
+            /* 每次開啟都從「淨空」重新計數，已開啟時也重設（T6a）：按鈕解除後回到 MONITOR 時，
+             * 若車仍在，連續 OBSTACLE_CONFIRM_N 筆後再次送出 EV_OBSTACLE，不會停在「已判定受困」 */
+            obstacle_filter_reset(&filter);
             check_on = true;
             break;
         case OBST_MSG_CHECK_OFF:

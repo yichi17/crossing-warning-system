@@ -24,6 +24,7 @@ add_library(crossing_core STATIC
   src/core/tof_monitor.c
   src/core/gate_motion.c
   src/core/alarm_pattern.c
+  src/core/button_hold.c
 )
 target_include_directories(crossing_core PUBLIC
   ${CMAKE_CURRENT_LIST_DIR}/src/core

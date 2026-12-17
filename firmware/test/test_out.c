@@ -139,7 +139,7 @@ static void test_state_sends_all_names(void)
                                  hw_fake.buzzer_calls);
 }
 
-/* 7. R8.1：7 種事件名稱與 protocol.md 一致；t_us 超過 32 位元也完整送出 */
+/* 7. R8.1：8 種事件名稱（含 T6a 的 BUTTON_LONG）與 protocol.md 一致；t_us 超過 32 位元也完整送出 */
 static void test_evt_sends_protocol_names(void)
 {
     ASSERT_ONE_LOCK(out_evt(EV_OBSTACLE, 4294967296123ULL));
@@ -152,8 +152,9 @@ static void test_evt_sends_protocol_names(void)
     out_evt(EV_CLEAR, 4);
     out_evt(EV_BUTTON, 5);
     out_evt(EV_FAULT, 6);
+    out_evt(EV_BUTTON_LONG, 7);
     TEST_ASSERT_EQUAL_STRING("EVT,IR_APPROACH,1\nEVT,IR_ENTRY,2\nEVT,IR_EXIT,3\n"
-                             "EVT,CLEAR,4\nEVT,BUTTON,5\nEVT,FAULT,6\n",
+                             "EVT,CLEAR,4\nEVT,BUTTON,5\nEVT,FAULT,6\nEVT,BUTTON_LONG,7\n",
                              stub_output());
 }
 

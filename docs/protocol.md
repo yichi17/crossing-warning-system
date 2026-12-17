@@ -43,7 +43,7 @@ Pico 端的處理（`sim_link`）：
 | `PONG,<seq>` | 收到 PING 時 | 回應連線檢查，seq 與收到的 PING 相同 | `PONG,12` |
 | `LOG,<文字>` | 任何時候 | （提議）除錯輸出，模擬器忽略 | `LOG,boot` |
 
-- （提議）`EVT` 的 name 為事件名稱去掉 `EV_` 前綴：`IR_APPROACH`、`IR_ENTRY`、`IR_EXIT`、`OBSTACLE`、`CLEAR`、`BUTTON`、`FAULT`。`EV_TOF_SAMPLE` 每 50 ms 一筆，不送 `EVT`。
+- （提議）`EVT` 的 name 為事件名稱去掉 `EV_` 前綴：`IR_APPROACH`、`IR_ENTRY`、`IR_EXIT`、`OBSTACLE`、`CLEAR`、`BUTTON`、`FAULT`、`BUTTON_LONG`（按鈕按住 2 秒，解除按鈕觸發的緊急狀態；12/17 新增）。`EV_TOF_SAMPLE` 每 50 ms 一筆，不送 `EVT`。
 
 ### 關鍵規則
 

@@ -39,8 +39,10 @@
 
 ## R4 手動緊急按鈕
 - **R4.1** WHEN 實體緊急按鈕被按下（去彈跳後），且狀態不是 `FAILSAFE` 或 `EMERGENCY`，系統 SHALL 進入 `EMERGENCY`、放下柵欄、開啟警示、號誌轉紅並記錄事件（不論從哪個狀態進入，輸出一律相同；避免在 `WARNING` 按下時柵欄停在升起位置）。
-- **R4.2** 按鈕觸發的緊急狀態 SHALL NOT 因 `EV_CLEAR` 自動解除；解除方式見待決事項 Q1。
+- **R4.2** 按鈕觸發的緊急狀態 SHALL NOT 因 `EV_CLEAR`、計時或列車離開（`EV_IR_EXIT`）自動解除；只能以長按解除（R4.4），或因列車進入而結束（R3.6）。
 - **R4.3** WHEN 狀態已為 `EMERGENCY` 且按鈕被按下，系統 SHALL 將此緊急狀態標記為按鈕觸發（之後不因 `EV_CLEAR` 解除），狀態與輸出不變。
+- **R4.4** WHEN 狀態為按鈕觸發的 `EMERGENCY`，且在觸發（或 R4.3 標記）之後按鈕再被按下並連續按住達 `BUTTON_LONG_PRESS_MS`，系統 SHALL 解除緊急狀態並記錄 `EV_BUTTON_LONG` 事件；觸發（或標記）的那一次按壓不論按住多久都不解除（Q1）。
+- **R4.5** WHEN 依 R4.4 解除，系統 SHALL 依列車位置決定下一狀態，四項輸出全部重新下令、號誌轉綠：沒有列車 → `IDLE`（柵欄升起、警示關、受困判定關）；列車接近中 → `MONITOR`（柵欄放下、警示開、受困判定重新開始計數）；列車在平交道上 → `CROSSING`（柵欄放下、警示開、受困判定關）。列車位置依進入 `EMERGENCY` 前的狀態判定（`IDLE` 為沒有列車；`WARNING`、`MONITOR` 為接近中；`CROSSING` 為在平交道上），並在 `EMERGENCY` 期間依 `EV_IR_APPROACH`（沒有列車 → 接近中）、`EV_IR_EXIT`（→ 沒有列車）更新，更新時不輸出動作。
 
 ## R5 Fail-safe 保護
 - **R5.1** IF 超過 `TOF_TIMEOUT_MS` 未收到任何 ToF 讀值，系統 SHALL 產生 `EV_FAULT` 並進入 `FAILSAFE`。
@@ -72,6 +74,7 @@
 | `LAMP_PERIOD_MS` | 500 |
 | `GATE_UP_DEG` / `GATE_DOWN_DEG` | 0 / 90 |
 | `GATE_STEP_MS` / `GATE_STEP_DEG` | 20 / 3 |
+| `BUTTON_LONG_PRESS_MS` | 2000 |
 | `OBSTACLE_THRESHOLD_MM` | 待實測（模擬器的道路寬度決定） |
 | `OBSTACLE_CONFIRM_N` | 3 |
 | `TOF_TIMEOUT_MS` | 500 |
@@ -79,8 +82,8 @@
 | `WATCHDOG_TIMEOUT_MS` | 2000 |
 
 ## 待決事項
-- **Q1**：按鈕觸發的緊急狀態如何解除？（例如長按 2 秒）於 T6a（T11 前）決定，可能需修改 `hw_io.h`、`events.h` 或協定。
-  - 決定前的已知行為（T6 測試中註明）：按鈕觸發的 `EMERGENCY` 只能因 `EV_IR_ENTRY` 離開（R3.6）。號誌轉紅後若列車停下不進入平交道，系統停在 `EMERGENCY`；在 `CROSSING` 按下時，列車離開的 `EV_IR_EXIT` 不被處理，柵欄不會升起。兩者都只能重新上電解除。
+- ~~**Q1**：按鈕觸發的緊急狀態如何解除？~~ 已決定（12/17，T6a）：觸發後再按一次並按住 2 秒解除，依列車位置回到 `IDLE`、`MONITOR` 或 `CROSSING`，見 R4.4、R4.5。
+  - 決定前的已知行為（已修正）：按鈕觸發的 `EMERGENCY` 只能因 `EV_IR_ENTRY` 離開。列車停下不進入平交道時停在 `EMERGENCY`；在 `CROSSING` 按下時，列車離開後柵欄不會升起。
 - ~~**Q2**：狀態為 `EMERGENCY` 時收到 `EV_IR_ENTRY`（列車未及停車）要怎麼處理？~~ 已決定（12/10）：進入 `CROSSING`，見 R3.6。
 - **Q3**：模擬器的「重設」按鈕是否需要能解除 `FAILSAFE`？若需要，協定要新增訊息。
 - **Q4**：是否要偵測紅外線光束長時間被遮斷（感測器卡住）？

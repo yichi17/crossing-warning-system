@@ -32,10 +32,14 @@
 
 typedef enum { ST_IDLE, ST_WARNING, ST_MONITOR, ST_EMERGENCY, ST_CROSSING, ST_FAILSAFE } fsm_state_t;
 
+typedef enum { TRAIN_NONE, TRAIN_APPROACHING, TRAIN_ON_CROSSING } train_pos_t; /* R4.5 */
+
 typedef struct {
     fsm_state_t state;
     uint32_t    warn_start_ms;       /* WARNING 開始時間 */
     bool        emergency_by_button; /* R4.2：按鈕觸發不自動解除 */
+    bool        release_armed;       /* R4.4：觸發之後又按過按鈕，長按才會解除 */
+    train_pos_t train_pos;           /* R4.5：只在 EMERGENCY 中使用，解除時決定去處 */
 } fsm_t;
 
 typedef struct {
@@ -75,16 +79,25 @@ const char *fsm_state_name(fsm_state_t s);                               /* 給 
 | EMERGENCY | `EV_IR_ENTRY` | CROSSING | 柵欄放下、警示開、受困偵測關；號誌維持紅；`emergency_by_button = false` | R3.6 |
 | CROSSING | `EV_IR_EXIT` | IDLE | 柵欄升起、警示關、號誌綠 | R2.2 |
 | IDLE、WARNING、MONITOR、CROSSING | `EV_BUTTON` | EMERGENCY | 柵欄放下、警示開、號誌紅、`emergency_by_button = true`；受困偵測不變 | R4.1 |
-| EMERGENCY | `EV_BUTTON` | EMERGENCY（不轉移） | 只設 `emergency_by_button = true`，不輸出動作 | R4.3 |
+| EMERGENCY | `EV_BUTTON` | EMERGENCY（不轉移） | 只設 `emergency_by_button = true`；若原本已是按鈕觸發，設 `release_armed = true`；不輸出動作 | R4.3、R4.4 |
+| EMERGENCY | `EV_IR_APPROACH` | EMERGENCY（不轉移） | `train_pos` 為 NONE 時改為 APPROACHING；不輸出動作 | R4.5 |
+| EMERGENCY | `EV_IR_EXIT` | EMERGENCY（不轉移） | `train_pos = NONE`；不輸出動作 | R4.2、R4.5 |
+| EMERGENCY（`emergency_by_button && release_armed`），`train_pos == NONE` | `EV_BUTTON_LONG` | IDLE | 柵欄升起、警示關、號誌綠、受困偵測關 | R4.4、R4.5 |
+| EMERGENCY（同上），`train_pos == APPROACHING` | `EV_BUTTON_LONG` | MONITOR | 柵欄放下、警示開、號誌綠、受困偵測開（重新計數） | R4.4、R4.5 |
+| EMERGENCY（同上），`train_pos == ON_CROSSING` | `EV_BUTTON_LONG` | CROSSING | 柵欄放下、警示開、號誌綠、受困偵測關 | R4.4、R4.5 |
 | 非 FAILSAFE | `EV_FAULT` | FAILSAFE | 柵欄放下、警示開、號誌紅、受困偵測關（四項全部重新下令） | R5.1 |
 | FAILSAFE | 任何事件（含 `EV_FAULT`、`EV_BUTTON`） | FAILSAFE | 無 | R5.4 |
 
-Q1 決定後補進此表（T6a；Q2、Q5 已於 12/10 決定，見 R3.6、R2.4）。
+Q1 已於 12/17 決定並補進此表（T6a，R4.4、R4.5）；Q2、Q5 已於 12/10 決定，見 R3.6、R2.4。
 
 - **判斷順序**：`fsm_handle_event` 先檢查 FAILSAFE（忽略一切），再處理 `EV_FAULT`、`EV_BUTTON` 這兩個跨狀態的規則，最後才依目前狀態查上表其餘各列。
 - **按鈕觸發的輸出一律相同**（R4.1）：從 WARNING 按下時，若只設號誌紅，`fsm_tick` 已不在 WARNING 而不會放下柵欄，列車接近時柵欄停在升起位置；因此不論來源都放下柵欄並開啟警示。受困偵測不變：EMERGENCY 忽略 `EV_OBSTACLE`，按鈕觸發時也不接受 `EV_CLEAR`，開或關都不影響結果。
 - **`EV_FAULT` 與 `fsm_init(after_watchdog_reset = true)` 共用 `enter_failsafe()`**，四項輸出全部重新下令，不依賴進入前的輸出狀態。
-- **Q1 決定前的已知行為**：按鈕觸發的 EMERGENCY 只能經 `EV_IR_ENTRY`（R3.6）離開，見 requirements.md Q1。
+- **按鈕觸發的緊急狀態以長按解除**（T6a）：
+  - **就緒旗標 `release_armed`**：觸發（或 R4.3 標記）緊急的那次按壓不論按多久都不解除，否則一按下去、按久一點就自己解除。只有在已是按鈕觸發時再按一次，旗標才設為 true；每次進入 EMERGENCY 都清除。`EV_BUTTON_LONG` 同時要求 `emergency_by_button`，作為第二道保護。
+  - **列車位置 `train_pos`**：解除後若一律回到 IDLE，列車接近中解除會讓柵欄在列車到來前升起（之後的 `EV_IR_ENTRY` 在 IDLE 被忽略）；若一律回到 MONITOR，沒有列車時柵欄會一直放下。因此進入 EMERGENCY 時依來源狀態記錄列車位置，期間依 `EV_IR_APPROACH`／`EV_IR_EXIT` 更新。
+  - 解除時號誌一律轉綠：解除代表人已確認危險排除；四項輸出全部重新下令。
+  - 回到 MONITOR 時重新開啟受困偵測，ObstacleTask 每次收到「開」都重設 `obstacle_filter`（第 3 節）；若車仍在，`OBSTACLE_CONFIRM_N` 筆後再次進入 EMERGENCY。
 
 - 進入 CROSSING 的三條路徑（R2.4、R3.5、R3.6）不論從哪裡進來，結果都是「柵欄放下、警示開、受困偵測關」；只對可能尚未成立的輸出下令，重複下令同一值無副作用。
 - CROSSING → IDLE 一律設號誌綠：走 R3.6 時號誌在通過期間為紅燈；走一般路徑時本來就是綠燈，重設無副作用。
@@ -118,7 +131,7 @@ bool tof_monitor_timed_out(const tof_monitor_t *m, uint32_t now_ms);     /* 超�
 
 | Task | 優先權 | 觸發 | 工作 | 需求 |
 | --- | --- | --- | --- | --- |
-| CrossingTask | 最高（應用層，5） | 事件佇列（長度 16，所有事件共用），逾時 20 ms 以執行 `fsm_tick` | `EV_TOF_SAMPLE` 直接轉送給 ObstacleTask，不經狀態機、不送 `EVT`；其他事件呼叫 `crossing_fsm`，送 `EVT`，再以 `apply_actions()` 分派動作 | R1～R5、R8 |
+| CrossingTask | 最高（應用層，5） | 事件佇列（長度 16，所有事件共用），逾時 20 ms 以執行 `fsm_tick` | `EV_TOF_SAMPLE` 直接轉送給 ObstacleTask，不經狀態機、不送 `EVT`；其他事件呼叫 `crossing_fsm`，送 `EVT`，再以 `apply_actions()` 分派動作；每一圈輪詢按鈕，長按時產生 `EV_BUTTON_LONG` | R1～R5、R8 |
 | ObstacleTask | 高（4） | ObstacleTask 佇列（長度 8）：ToF 讀值與受困偵測開／關 | 受困偵測開啟時每筆讀值呼叫 `obstacle_filter`，結果送進事件佇列；`tof_monitor` 於 T12 加入 | R3、R5.1 |
 | SerialTask | 高（4） | 每 2 ms | `out_serial_poll()` 讀序列埠；每 1 s `out_resend_all()` 定期重送 | protocol.md |
 | GateTask | 中（3） | 目標角度（task notification，覆寫） | 每 `GATE_STEP_MS` 以 `gate_next_deg()` 朝目標移動 `GATE_STEP_DEG`，每步 `out_gate()`；移動中目標改變立即反向 | R2.3 |
@@ -131,7 +144,8 @@ bool tof_monitor_timed_out(const tof_monitor_t *m, uint32_t now_ms);     /* 超�
 
 - **CrossingTask 的迴圈**：等待事件最多 20 ms；收到事件就處理，且**每一圈都呼叫 `fsm_tick`**，不只在等待逾時時呼叫，避免事件密集（如每 50 ms 一筆 `EV_TOF_SAMPLE`）時延後 WARNING → MONITOR 的轉移。
 - **動作分派 `apply_actions()`**（CrossingTask 內）：`STATE` 與號誌直接呼叫輸出層（號誌最先，EMERGENCY 時最緊急）；柵欄目標角度與警示開／關以 task notification（`eSetValueWithOverwrite`）通知 GateTask、AlarmTask；受困偵測開／關以訊息送進 ObstacleTask 佇列。
-- **受困偵測開關走 ObstacleTask 的佇列**（12/13 修改，取代原本的 `volatile` 旗標）：開關訊息與 ToF 讀值都由 CrossingTask 依序送進同一個佇列，ObstacleTask 看到的先後順序與狀態機轉移完全一致，不會把開關前的讀值算進新的一輪。由關變開時重設 `obstacle_filter`。
+- **受困偵測開關走 ObstacleTask 的佇列**（12/13 修改，取代原本的 `volatile` 旗標）：開關訊息與 ToF 讀值都由 CrossingTask 依序送進同一個佇列，ObstacleTask 看到的先後順序與狀態機轉移完全一致，不會把開關前的讀值算進新的一輪。每次收到「開」都重設 `obstacle_filter`（T6a 起，已開啟時也重設）：按鈕解除後回到 MONITOR 時，濾波器不會停在「已判定受困」而在車仍在時顯示綠燈。
+- **長按偵測**（T6a，R4.4）：CrossingTask 每一圈（最長 20 ms）呼叫 `hw_button_is_pressed()`，交給 core 的 `button_hold`；連續按住滿 `BUTTON_LONG_PRESS_MS` 時產生 `EV_BUTTON_LONG`（`t_us` 為達到的時間），與其他事件同樣經狀態機、送 `EVT`、分派動作。按下的 `EV_BUTTON` 由中斷投遞，一定比 2 秒後的長按先處理。`hw_button_is_pressed()` 只讀取 `hw_io.c` 的變數、不驅動元件，因此不經輸出層的 mutex。
 - **時間戳**：`EVT` 的 `t_us` 為事件產生的時間（`sim_link` 解析時、按鈕中斷時）；`EV_OBSTACLE`／`EV_CLEAR` 沿用確認的那一筆 ToF 讀值的時間，供 T14 計算反應時間。
 - **事件投遞**（`src/rtos/event_queue.c`）：`event_post()`、`event_post_from_isr()` 一律不等待，佇列滿時丟棄並計數，由 HeartbeatTask 的 LOG 回報。按鈕回呼在中斷中執行，只呼叫 `event_post_from_isr()`；`configMAX_SYSCALL_INTERRUPT_PRIORITY` 為 16，SDK 預設中斷優先權 0x80 低於此值，可合法使用 FromISR API。按鈕在 CrossingTask 啟動後才以 `hw_button_init()` 註冊，避免排程器啟動前的中斷要求切換 task。
 - **開機順序**（`main.c`）：`stdio_init_all()` → `out_init()` → `tasks_start(false)`（`fsm_init`、送出初始輸出、建立佇列與 tasks、`sim_link_init(event_post)`）→ HeartbeatTask → `vTaskStartScheduler()`。開機時 USB 序列埠尚未被電腦辨識，初始輸出會遺失，由每秒的定期重送補上。watchdog 重開機的判斷（R5.3）於 T12 接上。
@@ -157,9 +171,9 @@ bool tof_monitor_timed_out(const tof_monitor_t *m, uint32_t now_ms);     /* 超�
 - **接線測試韌體 `crossing_hwtest`**（T9a）：與 `crossing` 同一個 `CMakeLists.txt`，`cmake --build build` 一併產生 `build/crossing_hwtest.uf2`。只連結 `hw_io.c`，不含 FreeRTOS、狀態機與 `sim_link`，把變因限縮在接線與 `hw_io.c`；自動循環驅動每個元件並以 `LOG,HWTEST,…` 說明應看到的結果，按鈕事件記錄累計次數與間隔（中斷只記時間，主迴圈列印）。換元件、搬動麵包板或 Demo 前可重複使用；測完燒回 `crossing.uf2`。
 - **電腦端測試**：`firmware/test/CMakeLists.txt` 只編譯 `src/core/*.c` 與 `test/*.c`，使用 Unity 測試框架（以 CMake FetchContent 取得）；以 `ctest` 執行。
   - `test_sim_link`、`test_out` 另外加入 `test/stubs/` 的替身（Pico SDK 的 `printf`／`getchar`、FreeRTOS 的 mutex 與排程器狀態、`hw_io`），替身只加在這兩個測試的 include 路徑，不影響 core 的純 C 檢查。`test_out` 使用吳柏霖交付的真實 `sim_link.c`，檢查實際送出的序列埠字串，並檢查每一行輸出與每次 `hw_io` 呼叫都在持有 mutex 時發生。
-- **測試對應**：第 2.1 節轉移表的每一列至少一個測試；`obstacle_filter`、`tof_monitor` 的門檻與邊界各至少一個測試；`gate_motion`（R2.3）、`alarm_pattern`（R1.2、R1.3）以純 C 測試，tasks 只負責計時與呼叫。
+- **測試對應**：第 2.1 節轉移表的每一列至少一個測試；`obstacle_filter`、`tof_monitor` 的門檻與邊界各至少一個測試；`gate_motion`（R2.3）、`alarm_pattern`（R1.2、R1.3）、`button_hold`（R4.4）以純 C 測試，tasks 只負責計時與呼叫。
 - **開發用靜音**：CMake 選項 `CROSSING_MUTE_BUZZER`（預設 `OFF`）。開啟時 `out_buzzer()` 一律關閉警鈴，設定時 CMake 會印出警告；HeartbeatTask 的 LOG 會顯示 `buzzer_muted=1`。Demo 與 T14 量測一律用預設的正式版本。
-- **實機情境測試 `tools/serial_scenario.py`**（T11）：只用 Python 標準函式庫，經 USB 序列埠暫代模擬器送出協定訊息，記錄每一行回傳與時間，並檢查轉移表、柵欄平順移動（每步 ≤ 3°）、警示燈交替、WARNING → MONITOR 約 3 秒、所有回傳都符合協定格式（沒有交錯）。情境：`ping`、`demo1`（正常通過）、`demo2`（車輛受困）、`demo3`（緊急按鈕，需人按實體按鈕）；Demo 4 於 T12 加入。
+- **實機情境測試 `tools/serial_scenario.py`**（T11）：只用 Python 標準函式庫，經 USB 序列埠暫代模擬器送出協定訊息，記錄每一行回傳與時間，並檢查轉移表、柵欄平順移動（每步 ≤ 3°）、警示燈交替、WARNING → MONITOR 約 3 秒、所有回傳都符合協定格式（沒有交錯）。情境：`ping`、`demo1`（正常通過）、`demo2`（車輛受困）、`demo3`（IDLE 按下按鈕再長按解除）、`demo3b`（列車接近中按下、長按解除後列車通過）、`demo3c`（受困觸發後長按解除，車仍在時再次判定受困）；`demo3`～`demo3c` 需人按實體按鈕；Demo 4 於 T12 加入。
 - **量測**：`EVT` 訊息附 `time_us_64()` 時間戳；必要時以 GP26／GP27 翻轉電位供邏輯分析儀量測。
 
 ## 5. 共用介面（12/9 定案）
@@ -174,6 +188,7 @@ bool tof_monitor_timed_out(const tof_monitor_t *m, uint32_t now_ms);     /* 超�
 
 - 採用吳柏霖的版本（12/9 交付）。事件種類照計畫書；`event_t.value` 存 `EV_TOF_SAMPLE` 的距離（mm），其他事件為 0；`event_t.t_us` 為 64 位元（`time_us_64()`），不會溢位。
 - 只使用標準 C 型別，不 include FreeRTOS 或 Pico SDK，`core/` 可在電腦上編譯與測試（N1）。
+- `EV_BUTTON_LONG`（T6a，12/17 新增，加在列舉最後，既有事件的數值不變）：由 CrossingTask 輪詢產生，`sim_link` 不會產生。
 - 事件投遞函式 `event_post()`、`event_post_from_isr()` 不放在共用介面：`sim_link` 以回呼（`sim_event_sink_t`）交出事件，按鈕以 `hw_button_init()` 的回呼通知，因此投遞函式屬 RTOS 層內部介面，宣告在 `firmware/src/rtos/`（T11），由黃羿齊提供。
 
 ### 5.3 `firmware/hw_io.h`
@@ -182,6 +197,7 @@ bool tof_monitor_timed_out(const tof_monitor_t *m, uint32_t now_ms);     /* 超�
 - `hw_signal_t`（`HW_SIG_OFF`、`HW_SIG_RED`、`HW_SIG_GREEN`）同時供狀態機（`fsm_actions_t`）與 `sim_link_send_signal()` 使用。
 - 腳位 `HW_PIN_*`、柵欄角度 `HW_GATE_UP_DEG`／`HW_GATE_DOWN_DEG`、按鈕去彈跳時間定義在此檔，接線見 `docs/wiring.md`。
 - `hw_button_init` 的回呼在中斷中執行，只能呼叫 `event_post_from_isr()`（N2）。
+- `hw_button_is_pressed()`（T6a，12/17 新增）：回傳去彈跳後是否按著（`hw_button_init()` 前為 false），供長按偵測輪詢；只讀取變數，可在 task 中呼叫。修改吳柏霖的 `hw_io.c` 另開 commit。
 
 ### 5.4 sim_link 介面（吳柏霖實作，`firmware/sim_link.h`）
 
@@ -206,12 +222,12 @@ firmware/
 ├─ events.h、hw_io.h   共用介面
 ├─ hw_io.c、sim_link.c/.h   吳柏霖交付，黃羿齊維護
 ├─ src/
-│  ├─ core/            crossing_fsm.c/.h、obstacle_filter.c/.h、tof_monitor.c/.h、gate_motion.c/.h、alarm_pattern.c/.h、config.h
+│  ├─ core/            crossing_fsm.c/.h、obstacle_filter.c/.h、tof_monitor.c/.h、gate_motion.c/.h、alarm_pattern.c/.h、button_hold.c/.h、config.h
 │  ├─ rtos/            main.c、tasks.c/.h、event_queue.c/.h、out.c/.h、safety.c、comm.c、FreeRTOSConfig.h
 │  └─ hwtest/          hwtest_main.c（接線測試韌體 crossing_hwtest，T9a）
 └─ test/
    ├─ CMakeLists.txt
-   ├─ test_crossing_fsm.c、test_obstacle_filter.c、test_tof_monitor.c、test_gate_motion.c、test_alarm_pattern.c、test_sim_link.c、test_out.c
+   ├─ test_crossing_fsm.c、test_obstacle_filter.c、test_tof_monitor.c、test_gate_motion.c、test_alarm_pattern.c、test_button_hold.c、test_sim_link.c、test_out.c
    └─ stubs/           替身：Pico SDK（pico/、pico_stub.c）、FreeRTOS（freertos/）、hw_io（hw_io_fake.c）
 ```
 

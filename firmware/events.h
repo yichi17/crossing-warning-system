@@ -14,6 +14,7 @@ typedef enum {
     EV_CLEAR,             // ObstacleTask 判定淨空
     EV_BUTTON,            // 緊急按鈕
     EV_FAULT,             // 感測器故障（逾時等）
+    EV_BUTTON_LONG,       // 緊急按鈕按住滿 BUTTON_LONG_PRESS_MS（CrossingTask 輪詢產生；T6a，R4.4）
 } event_type_t;
 
 typedef struct {

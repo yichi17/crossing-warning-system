@@ -6,10 +6,15 @@ serial_scenario.py — 實機情境測試（T11 起使用）
 並依轉移表檢查 STATE、GATE、LAMP、SIG、EVT。只用 Python 標準函式庫（不需 pyserial）。
 
 用法：
-    python3 tools/serial_scenario.py [情境 ...] [--port /dev/cu.usbmodemXXXX] [--log 檔案]
-    情境：ping demo1 demo2 demo3 all（預設 all = ping demo1 demo2 demo3）
+    python3 tools/serial_scenario.py [情境 ...] [--port /dev/cu.usbmodemXXXX] [--log 檔案] [--quiet]
+    情境：ping demo1 demo2 demo3 demo3b demo3c all（預設 all = 全部）
 
-    demo3 需要人按實體按鈕：從 IDLE 開始最多等 20 秒，期間按一下按鈕即可。
+    demo3、demo3b、demo3c 需要人按實體按鈕（T6a：再按一次並按住 2 秒解除）。
+    每個動作開始時以 macOS 通知與語音提示（say），長按滿 2 秒時唸「可以放開」；--quiet 關閉提示。
+    每個動作最多等 20 秒；動作之間請隔 3 秒以上，看到麵包板反應再做下一個動作。
+      demo3 ：按住 3 秒（觸發，不應解除）→ 再按住 3 秒（解除 → IDLE）
+      demo3b：短按（觸發）→ 短按（不應解除）→ 按住 3 秒（解除 → MONITOR，列車通過）
+      demo3c：號誌轉紅後短按（標記）→ 按住 3 秒（解除 → MONITOR，車仍在時再次受困）
 
 結束碼：全部通過為 0，否則為 1。
 """
@@ -18,6 +23,7 @@ import glob
 import os
 import re
 import select
+import subprocess
 import sys
 import termios
 import time
@@ -275,39 +281,217 @@ def scenario_demo2(link):
     return sc
 
 
+# ---------------------------------------------------------------- 提示（macOS 語音與通知）
+
+NOTIFY = True  # --quiet 關閉
+_VOICE = None  # 第一次提示時查詢一次可用的中文語音
+
+
+def notify(text):
+    """跳出 macOS 通知、播放提示音並唸出 text；不等語音結束，失敗時略過（不影響測試結果）。"""
+    if not NOTIFY:
+        return
+    try:
+        subprocess.run(["osascript", "-e",
+                        f'display notification "{text}" with title "Pico 情境測試" sound name "Glass"'],
+                       capture_output=True, timeout=3)
+        global _VOICE
+        if _VOICE is None:
+            voices = subprocess.run(["say", "-v", "?"], capture_output=True, text=True, timeout=3).stdout
+            _VOICE = next((n for n in ("Meijia", "Tingting", "Sinji") if n in voices), "")
+        subprocess.Popen(["say"] + (["-v", _VOICE] if _VOICE else []) + [text],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+# ---------------------------------------------------------------- 按鈕（T6a：長按解除，R4.4、R4.5）
+
+BTN = r"^EVT,BUTTON,(\d+)$"
+LONG = r"^EVT,BUTTON_LONG,(\d+)$"
+
+
+def find_line(link, start, pattern):
+    for i in range(start, len(link.lines)):
+        m = re.match(pattern, link.lines[i][1])
+        if m:
+            return i, m
+    return None, None
+
+
+def wait_press(sc, since, prompt, what, speak, ack="收到"):
+    """從第 since 行起等使用者按下按鈕（最多 20 秒）；mark 移到 EVT,BUTTON 這一行，回傳 (行號, t_us)。
+    speak 為唸出的提示；收到按壓時唸 ack（長按的動作傳 None，改由 expect_long 唸「可以放開」）。"""
+    sc.link._print(f"          ⏳ {prompt}")
+    notify(speak)
+    sc.mark, sc.mark_t = since, sc.link.now()
+    if sc.expect(BTN, 20.0, what) is None:
+        notify("沒有收到按鈕")
+        return None
+    if ack:
+        notify(ack)
+    i, m = find_line(sc.link, since, BTN)
+    sc.mark, sc.mark_t = i, sc.link.lines[i][0]
+    return i, int(m.group(1))
+
+
+def expect_long(sc, press_us, what):
+    """mark 之後 4 秒內收到 EVT,BUTTON_LONG，且與按下的 t_us 相差約 BUTTON_LONG_PRESS_MS；mark 移到該行。"""
+    if sc.expect(LONG, 4.0, what) is None:
+        return None
+    notify("可以放開")
+    i, m = find_line(sc.link, sc.mark, LONG)
+    dt = (int(m.group(1)) - press_us) / 1e6
+    sc.check(1.98 <= dt <= 2.10, f"按下到長按 {dt:.3f} s（約 2 s，R4.4）")
+    sc.mark, sc.mark_t = i, sc.link.lines[i][0]
+    return i
+
+
+def expect_no_release(sc, what):
+    """mark 之後沒有離開 EMERGENCY。"""
+    left = [l for _, l in sc.since_mark() if l.startswith("STATE,") and l != "STATE,EMERGENCY"]
+    sc.check(not left, what + (f"：{left[0]}" if left else ""))
+
+
 def scenario_demo3(link):
-    sc = Scenario(link, "demo3 緊急按鈕")
+    sc = Scenario(link, "demo3 緊急按鈕（IDLE 按下、長按解除）")
     if not to_idle(sc):
         return sc
-    # 從 IDLE 直接按：柵欄 0°→90°、警示由關到開，R4.1 的四項輸出都真的改變
-    # （WARNING 中按下、計時到不轉 MONITOR 由電腦端狀態機測試涵蓋，人手難以在 3 秒內按下）
     begin = len(link.lines)
-    link._print("          ⏳ 請在 20 秒內按一下麵包板上的實體按鈕")
-    sc.set_mark()
-    if sc.expect(r"^EVT,BUTTON,\d+$", 20.0, "收到 EVT,BUTTON") is None:
+    r = wait_press(sc, begin, "動作 1：按住按鈕約 3 秒再放開（觸發緊急；這次長按不應解除）", "動作 1：收到 EVT,BUTTON",
+                   "動作 1，按住按鈕，聽到可以放開再放開", ack=None)
+    if r is None:
         return sc
-    # 之後的檢查只看 EVT,BUTTON 這一行以後的回傳，時間也從按鈕起算
-    sc.mark = next(i for i in range(sc.mark, len(link.lines))
-                   if re.match(r"^EVT,BUTTON,\d+$", link.lines[i][1]))
-    sc.mark_t = link.lines[sc.mark][0]
-    pressed = sc.mark
+    pressed, press_us = r
     sc.expect("STATE,EMERGENCY", 0.5)
     sc.expect("SIG,R", 0.5)
     sc.expect("LAMP,1,0", 0.5, "警示燈立即亮起（左）")
     sc.expect("GATE,90", 1.5, "柵欄放下到 90°（R4.1）")
-    link.pump(4.0)
-    after = link.lines[pressed:]
-    check_gate_smooth(sc, after, 0, 90, "柵欄放下")
-    check_lamp_alternating(sc, after, "警示燈左右交替")
-    sc.expect_absent("STATE,MONITOR", "按鈕觸發的 EMERGENCY 不自動轉 MONITOR（R4.2）")
-    sc.expect_absent("STATE,IDLE", "按鈕觸發的 EMERGENCY 不自動回 IDLE（R4.2）")
-    # Q1 決定前：按鈕觸發的 EMERGENCY 只能經列車進入（R3.6）離開
+    check_gate_smooth(sc, link.lines[pressed:], 0, 90, "柵欄放下")
+    if expect_long(sc, press_us, "動作 1：按住 2 秒後收到 EVT,BUTTON_LONG") is not None:
+        link.pump(1.0)
+        expect_no_release(sc, "觸發的那次按壓按住超過 2 秒也不解除（R4.4）")
+    check_lamp_alternating(sc, link.lines[pressed:], "警示燈左右交替")
+
+    r = wait_press(sc, sc.mark + 1, "動作 2：再按住按鈕約 3 秒（解除）", "動作 2：收到 EVT,BUTTON",
+                   "動作 2，再按住按鈕，聽到可以放開再放開", ack=None)
+    if r is None:
+        return sc
+    if expect_long(sc, r[1], "動作 2：按住 2 秒後收到 EVT,BUTTON_LONG") is None:
+        return sc
+    released = sc.mark
+    sc.expect("STATE,IDLE", 0.5, "解除後回到 IDLE（沒有列車，R4.5）")
+    sc.expect("SIG,G", 0.5)
+    sc.expect("LAMP,0,0", 1.0, "警示關閉")
+    sc.expect("GATE,0", 1.5, "柵欄升起到 0°")
+    check_gate_smooth(sc, link.lines[released:], 90, 0, "柵欄升起")
+    check_all_lines_valid(sc, link.lines[begin:])
+    return sc
+
+
+def scenario_demo3b(link):
+    sc = Scenario(link, "demo3b 列車接近中按下按鈕")
+    if not to_idle(sc):
+        return sc
+    begin = len(link.lines)
+    sc.send("IR,A,1")
+    sc.expect("STATE,WARNING", 0.5)
+    sc.send("IR,A,0")
+    r = wait_press(sc, begin, "動作 1：警示燈開始閃後，短按一下按鈕", "動作 1：收到 EVT,BUTTON",
+                   "動作 1，短按一下按鈕")
+    if r is None:
+        return sc
+    sc.expect("STATE,EMERGENCY", 0.5)
+    sc.expect("SIG,R", 0.5)
+    sc.expect("GATE,90", 1.5, "柵欄放下到 90°（R4.1）")
+
+    r = wait_press(sc, r[0] + 1, "動作 2：再短按一下（不應解除）", "動作 2：收到 EVT,BUTTON",
+                   "動作 2，再短按一下")
+    if r is None:
+        return sc
+    link.pump(3.0)
+    sc.expect_absent("EVT,BUTTON_LONG", "短按不產生 EVT,BUTTON_LONG")
+    expect_no_release(sc, "短按不解除（R4.4）")
+
+    r = wait_press(sc, r[0] + 1, "動作 3：按住按鈕約 3 秒（解除）", "動作 3：收到 EVT,BUTTON",
+                   "動作 3，按住按鈕，聽到可以放開再放開", ack=None)
+    if r is None:
+        return sc
+    if expect_long(sc, r[1], "動作 3：按住 2 秒後收到 EVT,BUTTON_LONG") is None:
+        return sc
+    sc.expect("STATE,MONITOR", 0.5, "解除後進入 MONITOR（列車接近中，R4.5）")
+    sc.expect("SIG,G", 0.5, "號誌轉綠，列車可以前進")
+    link.pump(1.2)
+    sc.expect_absent("LAMP,0,0", "警示維持開啟")
+    gates = set(gate_values(sc.since_mark()))
+    sc.check(gates <= {90}, f"柵欄維持放下（{sorted(gates)}）")
     pass_train(sc)
     check_all_lines_valid(sc, link.lines[begin:])
     return sc
 
 
-SCENARIOS = {"ping": scenario_ping, "demo1": scenario_demo1, "demo2": scenario_demo2, "demo3": scenario_demo3}
+def send_tof(link, mm, n=3):
+    for _ in range(n):
+        link.send(f"TOF,{mm}")
+        link.pump(0.05)
+
+
+def scenario_demo3c(link):
+    sc = Scenario(link, "demo3c 受困後按下按鈕、長按解除")
+    if not to_idle(sc):
+        return sc
+    begin = len(link.lines)
+    sc.send("IR,A,1")
+    sc.expect("STATE,WARNING", 0.5)
+    sc.send("IR,A,0")
+    sc.set_mark()
+    sc.expect("STATE,MONITOR", 3.8)
+    link.pump(0.8)
+    sc.set_mark()
+    send_tof(link, 100)
+    sc.expect(r"^EVT,OBSTACLE,\d+$", 0.5, "受困：收到 EVT,OBSTACLE")
+    sc.expect("STATE,EMERGENCY", 0.5)
+    sc.expect("SIG,R", 0.5)
+
+    r = wait_press(sc, sc.mark, "動作 1：號誌轉紅後，短按一下按鈕（標記為按鈕觸發）", "動作 1：收到 EVT,BUTTON",
+                   "動作 1，短按一下按鈕")
+    if r is None:
+        return sc
+    link.pump(1.0)
+    sc.set_mark()
+    send_tof(link, 900)
+    sc.expect(r"^EVT,CLEAR,\d+$", 0.5, "淨空：收到 EVT,CLEAR")
+    link.pump(0.3)
+    expect_no_release(sc, "按鈕標記後 EV_CLEAR 不解除（R4.3）")
+    send_tof(link, 100)  # 車又回來：濾波器停在「已判定受困」，EMERGENCY 中的 EV_OBSTACLE 被忽略
+    link.pump(0.3)
+
+    r = wait_press(sc, r[0] + 1, "動作 2：按住按鈕約 3 秒（解除）", "動作 2：收到 EVT,BUTTON",
+                   "動作 2，按住按鈕，聽到可以放開再放開", ack=None)
+    if r is None:
+        return sc
+    if expect_long(sc, r[1], "動作 2：按住 2 秒後收到 EVT,BUTTON_LONG") is None:
+        return sc
+    sc.expect("STATE,MONITOR", 0.5, "解除後進入 MONITOR（列車接近中，R4.5）")
+    sc.expect("SIG,G", 0.5)
+    link.pump(0.5)
+    sc.set_mark()
+    send_tof(link, 100)
+    sc.expect(r"^EVT,OBSTACLE,\d+$", 0.5, "車仍在：受困偵測重新計數，第 3 筆再次收到 EVT,OBSTACLE")
+    sc.expect("STATE,EMERGENCY", 0.5)
+    sc.expect("SIG,R", 0.5)
+    sc.set_mark()
+    send_tof(link, 900)
+    sc.expect(r"^EVT,CLEAR,\d+$", 0.5, "車離開：收到 EVT,CLEAR")
+    sc.expect("STATE,MONITOR", 0.5, "受困觸發的緊急狀態自動解除（R3.3）")
+    sc.expect("SIG,G", 0.5)
+    pass_train(sc)
+    check_all_lines_valid(sc, link.lines[begin:])
+    return sc
+
+
+SCENARIOS = {"ping": scenario_ping, "demo1": scenario_demo1, "demo2": scenario_demo2,
+             "demo3": scenario_demo3, "demo3b": scenario_demo3b, "demo3c": scenario_demo3c}
 
 
 def main():
@@ -315,7 +499,10 @@ def main():
     ap.add_argument("scenarios", nargs="*", default=["all"])
     ap.add_argument("--port")
     ap.add_argument("--log")
+    ap.add_argument("--quiet", action="store_true", help="不跳通知、不唸語音提示")
     args = ap.parse_args()
+    global NOTIFY
+    NOTIFY = not args.quiet
 
     names = []
     for n in args.scenarios:
@@ -338,6 +525,8 @@ def main():
             results.append(SCENARIOS[n](link))
     finally:
         link.close()
+        if any(n.startswith("demo3") for n in names):
+            notify("測試結束")
 
     print("\n===== 結果")
     for sc in results:
