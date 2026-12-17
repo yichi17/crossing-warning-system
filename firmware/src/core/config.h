@@ -17,6 +17,13 @@
 #define GATE_UP_DEG   HW_GATE_UP_DEG   /* 升起 */
 #define GATE_DOWN_DEG HW_GATE_DOWN_DEG /* 放下 */
 
+/* R2.3 柵欄平順移動：每 GATE_STEP_MS 移動 GATE_STEP_DEG（0° → 90° 共 30 步，約 0.6 s） */
+#define GATE_STEP_MS  20
+#define GATE_STEP_DEG 3
+
+/* R1.2 警示燈：左右兩組每 LAMP_PERIOD_MS 交替一次 */
+#define LAMP_PERIOD_MS 500
+
 /* R3.1、R3.3 受困判定 */
 #define OBSTACLE_THRESHOLD_MM 500 /* 佔位值：待戴卓彥提供模擬器的道路寬度與無車／有車時的距離後調整 */
 #define OBSTACLE_CONFIRM_N    3   /* 連續幾筆讀值才確認受困／解除 */

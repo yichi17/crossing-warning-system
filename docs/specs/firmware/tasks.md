@@ -35,15 +35,15 @@
 - [x] **T9a 接線測試** 【電腦 + 實機】（12/10 完成：9 項元件與柵欄方向實機確認；按鈕快速按 30／30、長按 10／10）
   - 內容：`firmware/src/hwtest/hwtest_main.c` 與 `crossing_hwtest` 執行檔；只用 `hw_io`、不含 FreeRTOS，自動循環驅動柵欄、警示燈、號誌、警鈴，按鈕隨時可按並記錄觸發次數與間隔
   - 驗證：【電腦】韌體編譯成功並產生 `crossing_hwtest.uf2`；【實機】每個元件依序列埠說明動作、柵欄方向正確、按一次按鈕只觸發一次（快速按與長按各 10 次）
-- [ ] **T6a Q1 按鈕解除方式** 【電腦 + 實機】（T11 前完成；可能修改共用介面 `hw_io.h`、`events.h` 或協定，需同步更新兩端與 `design.md`）
+- [ ] **T6a Q1 按鈕解除方式** 【電腦 + 實機】（12/13 決定：T11 之後、全系統串聯 Demo 前完成，以便在實機上試按；可能修改共用介面 `hw_io.h`、`events.h` 或協定，需同步更新兩端與 `design.md`）
   - 內容：決定按鈕觸發的 `EMERGENCY` 如何解除（例如長按 2 秒），補進 `design.md` 轉移表；處理 T6 測試中註明的兩個已知行為（Demo 3 停在 `EMERGENCY`、在 `CROSSING` 按下後柵欄不升起）
   - 驗證：新增的測試先失敗、實作後全部通過；T6 的已知行為測試改為新的正確轉移
 - [x] **T10 輸出層** 【電腦】（12/13 完成：電腦端測試與韌體編譯通過；實機行為於 T11 驗證）
   - 內容：`src/rtos/out.c`／`out.h`，直接使用吳柏霖交付的 `hw_io`、`sim_link`（原訂的替身已不需要）；core 新增 `fsm_event_name()`
   - 驗證：電腦端測試 `test_out`（FreeRTOS mutex 與 `hw_io` 用替身、`sim_link` 用真實版本）檢查實體與序列埠輸出一致、每一行都在 mutex 內送出；韌體編譯成功。主程式尚未呼叫，實機行為於 T11 驗證
-- [ ] **T11 主要 tasks** 【電腦 + 實機】
-  - 內容：CrossingTask、ObstacleTask、GateTask、AlarmTask，以及 `event_post()`／`event_post_from_isr()` 實作
-  - 驗證：【實機】用序列埠終端機手動輸入 `IR,A,1`、`TOF,…`，觀察回傳的 `STATE`、`GATE`、`LAMP`、`SIG` 符合轉移表
+- [x] **T11 主要 tasks** 【電腦 + 實機】（12/17 完成：電腦端測試與韌體編譯通過；實機上靜音版 ping、demo1、demo2、demo3 與正式版 demo1 全部通過，實體柵欄、警示燈、號誌、警鈴由我確認一致）
+  - 內容：CrossingTask、ObstacleTask、SerialTask、GateTask、AlarmTask，`event_post()`／`event_post_from_isr()`；core 新增 `gate_motion`、`alarm_pattern`；開發用 CMake 選項 `CROSSING_MUTE_BUZZER`（預設關）；實機情境測試 `tools/serial_scenario.py`
+  - 驗證：【電腦】`gate_motion`、`alarm_pattern` 測試先失敗再通過；韌體編譯成功。【實機】`tools/serial_scenario.py` 的 `ping`、`demo1`、`demo2`、`demo3` 全部通過（回傳的 `STATE`、`GATE`、`LAMP`、`SIG`、`EVT` 符合轉移表），並由我確認實體柵欄、警示燈、號誌、警鈴與回傳一致
 - [ ] **與吳柏霖串聯（12/6 前後）** 【人工 + 實機】：換上真正的 `hw_io`，確認實體柵欄、警示燈、號誌、警鈴、按鈕動作正確
 
 ## 階段 3：安全與通訊（12/10～12/12）

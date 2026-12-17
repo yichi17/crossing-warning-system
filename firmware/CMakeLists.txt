@@ -22,6 +22,8 @@ add_library(crossing_core STATIC
   src/core/crossing_fsm.c
   src/core/obstacle_filter.c
   src/core/tof_monitor.c
+  src/core/gate_motion.c
+  src/core/alarm_pattern.c
 )
 target_include_directories(crossing_core PUBLIC
   ${CMAKE_CURRENT_LIST_DIR}/src/core
@@ -32,7 +34,9 @@ target_compile_options(crossing_core PRIVATE -Wall -Wextra -Wpedantic)
 # ---- 韌體主程式 ----
 add_executable(crossing
   src/rtos/main.c
-  src/rtos/out.c                     # 輸出層（R7.1）；T11 起由各 task 呼叫
+  src/rtos/out.c                     # 輸出層（R7.1）
+  src/rtos/tasks.c                   # 主要 tasks（T11）
+  src/rtos/event_queue.c             # 事件佇列與投遞函式（T11）
   hw_io.c                            # 吳柏霖交付
   sim_link.c                         # 吳柏霖交付
 )
@@ -41,7 +45,7 @@ target_include_directories(crossing PRIVATE
   ${CMAKE_CURRENT_LIST_DIR}
 )
 # 只對本專案的檔案開警告；SDK 與 FreeRTOS 的原始碼不受影響
-set_source_files_properties(src/rtos/main.c src/rtos/out.c hw_io.c sim_link.c
+set_source_files_properties(src/rtos/main.c src/rtos/out.c src/rtos/tasks.c src/rtos/event_queue.c hw_io.c sim_link.c
   PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra")
 target_link_libraries(crossing PRIVATE
   crossing_core
@@ -55,6 +59,13 @@ target_link_libraries(crossing PRIVATE
 # pico_cyw43_arch_sys_freertos 不設定 CYW43_LWIP，而 cyw43-driver 未設定時預設為 1（需要 lwIP）；
 # T13 改用 lwip_sys_freertos 時由 SDK 設為 1，屆時移除此行
 target_compile_definitions(crossing PRIVATE CYW43_LWIP=0)
+
+# 開發用：桌上測試時關閉警鈴（cmake -DCROSSING_MUTE_BUZZER=ON）。預設關；Demo 與 T14 量測一律用正式版本
+option(CROSSING_MUTE_BUZZER "開發用：out_buzzer() 一律關閉警鈴" OFF)
+if(CROSSING_MUTE_BUZZER)
+  target_compile_definitions(crossing PRIVATE CROSSING_MUTE_BUZZER=1)
+  message(WARNING "CROSSING_MUTE_BUZZER=ON：警鈴已靜音，僅供開發；Demo 前請以 -DCROSSING_MUTE_BUZZER=OFF 重新設定")
+endif()
 
 pico_enable_stdio_usb(crossing 1)    # design.md 第 4 節：USB stdio 開
 pico_enable_stdio_uart(crossing 0)   #                    UART stdio 關

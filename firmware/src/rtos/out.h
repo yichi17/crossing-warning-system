@@ -33,7 +33,8 @@ void out_state(fsm_state_t s);        /* STATE,<name>；模擬器專用，沒有
 void out_gate(uint8_t deg);           /* hw_gate_set + GATE,<deg>；GateTask 每走一步呼叫一次 */
 void out_lamp(bool left, bool right); /* hw_lamp_set + LAMP,<l>,<r>；AlarmTask 每次切換呼叫 */
 void out_signal(hw_signal_t s);       /* hw_signal_set + SIG,<R|G|OFF> */
-void out_buzzer(bool on);             /* 只驅動實體：協定沒有警鈴訊息，模擬器以 LAMP 是否閃爍推知（R1.2） */
+void out_buzzer(bool on);             /* 只驅動實體：協定沒有警鈴訊息，模擬器以 LAMP 是否閃爍推知（R1.2）；
+                                         編譯時定義 CROSSING_MUTE_BUZZER 則一律關閉（開發用） */
 
 /* ---- 事件與除錯 ---- */
 void out_evt(event_type_t type, uint64_t t_us); /* EVT,<name>,<t_us>（R8.1）；EV_TOF_SAMPLE 不送 */
