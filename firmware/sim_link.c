@@ -70,8 +70,11 @@ static bool handle_ir(char *f[], int n) {
     uint32_t v;
     if (!parse_uint(f[2], 1, &v)) return false;
 
-    // 只在「通 → 遮斷」時產生事件
-    if (beam_prev[idx] == 0 && v == 1) emit(type, 0);
+    // A、E：通 → 遮斷（列車到達）時產生事件；
+    // X：遮斷 → 通（車尾通過、列車完全離開）時產生，柵欄才不會在列車仍在平交道上時升起
+    bool fire = (idx == 2) ? (beam_prev[idx] == 1 && v == 0)
+                           : (beam_prev[idx] == 0 && v == 1);
+    if (fire) emit(type, 0);
     beam_prev[idx] = (uint8_t)v;
     return true;
 }

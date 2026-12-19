@@ -2,6 +2,7 @@
 // 協定：每筆訊息一行 ASCII，以 '\n' 結尾，欄位以 ',' 分隔；無法辨識的訊息一律丟棄。
 //
 // 模擬器 → Pico：IR,<A|E|X>,<0|1>   TOF,<mm>   PING,<seq>
+//                IR 事件：A、E 在 0→1（遮斷）時產生；X 在 1→0（車尾通過、列車完全離開）時產生 EV_IR_EXIT
 // Pico → 模擬器：STATE,<name>  GATE,<deg>  LAMP,<0|1>,<0|1>  SIG,<R|G|OFF>
 //                EVT,<name>,<t_us>  PONG,<seq>
 #ifndef SIM_LINK_H
