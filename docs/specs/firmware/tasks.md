@@ -48,7 +48,8 @@
 
 ## 階段 3：安全與通訊（12/10～12/12）
 
-- [ ] **T12 SafetyTask 與 watchdog** 【電腦 + 實機】
+- [x] **T12 SafetyTask 與 watchdog** 【電腦 + 實機】（12/19 完成：電腦端測試與韌體編譯通過；實機上靜音版 ping、demo1、demo2、demo3、demo4 與 build-stuck 的 stuck 全部通過，實體柵欄、警示燈、號誌由我確認一致，watchdog 重新開機時柵欄沒有先升起）
+  - 內容：SafetyTask（`src/rtos/safety.c`）每 100 ms 檢查 ToF 逾時（`tof_monitor`）與 5 個 task 的心跳；core 新增 `task_watch`、`safety_policy`；`main.c` 以 `watchdog_enable_caused_reboot()` 判斷 R5.3；FAILSAFE 開機時柵欄直接輸出放下的角度；測試用 CMake 選項 `CROSSING_TEST_STUCK_TASK`；`tools/serial_scenario.py` 持續送 `TOF`、新增 `--reboot`、`demo4`、`stuck`；SafetyTask 偵測到 `watchdog_reboot()`（`scratch[4]` 被改寫）時停止餵 watchdog，避免擋住 USB 要求的重新開機
   - 驗證：【實機】停止送 `TOF` 後進入 FAILSAFE；故意讓一個 task 卡住後系統重啟並進入 FAILSAFE
 - [ ] **T13 CommTask（Wi-Fi + MQTT）** 【實機】
   - 驗證：筆電上的 Mosquitto 收到 `crossing/event` 與每秒的 `crossing/status`；關掉手機熱點時平交道功能不受影響（R6.3）
