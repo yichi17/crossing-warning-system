@@ -77,7 +77,7 @@ const char *fsm_state_name(fsm_state_t s);                               /* 給 
 | MONITOR | `EV_IR_ENTRY` | CROSSING | 受困偵測關 | R3.5 |
 | EMERGENCY（受困觸發，`emergency_by_button == false`） | `EV_CLEAR` | MONITOR | 號誌綠 | R3.3、R4.2 |
 | EMERGENCY | `EV_IR_ENTRY` | CROSSING | 柵欄放下、警示開、受困偵測關；號誌維持紅；`emergency_by_button = false` | R3.6 |
-| CROSSING | `EV_IR_EXIT` | IDLE | 柵欄升起、警示關、號誌綠 | R2.2 |
+| CROSSING | `EV_IR_EXIT`（X 光束恢復，列車完全離開） | IDLE | 柵欄升起、警示關、號誌綠 | R2.2 |
 | IDLE、WARNING、MONITOR、CROSSING | `EV_BUTTON` | EMERGENCY | 柵欄放下、警示開、號誌紅、`emergency_by_button = true`；受困偵測不變 | R4.1 |
 | EMERGENCY | `EV_BUTTON` | EMERGENCY（不轉移） | 只設 `emergency_by_button = true`；若原本已是按鈕觸發，設 `release_armed = true`；不輸出動作 | R4.3、R4.4 |
 | EMERGENCY | `EV_IR_APPROACH` | EMERGENCY（不轉移） | `train_pos` 為 NONE 時改為 APPROACHING；不輸出動作 | R4.5 |
@@ -253,6 +253,7 @@ uint32_t comm_backoff_next(comm_backoff_t *b);   /* 1 s、2 s、4 s…，最多 
   - **T13 起**：`--net-off`（等 MQTT 連上 → 語音提示關熱點 → 等 `LOG,comm,wifi_down`／`mqtt_down` → 斷網中執行情境 → 提示打開熱點並停在個人熱點設定畫面 → 等 `LOG,comm,up`）與 `--net-boot-off`（提示關熱點、等筆電 en0 沒有 IP → `--reboot` → 確認 `wifi_fail` → 執行情境 → 同樣提示打開熱點並等重連）；兩者最後都檢查全程沒有 `LOG,FATAL`、`boot=watchdog`，且 `event_dropped=0`（R6.3）。
 - **全系統串聯 `tools/demo_check.py`**（12/19）：模擬器（`simulator/`）開著序列埠時無法再用 `serial_scenario.py`，改讀模擬器每行即時寫入的 `simulator/logs/run_*.csv`（`t_host_us,kind,line`，回合以 `SCN,<name>,start/end/abort` 包住）。只用標準函式庫，測試為 `tools/test_demo_check.py`（`python3 -m unittest tools/test_demo_check.py`）。
   - 檢查模式：依回合檢查計畫書第七節 4 個情境——正常通過（狀態順序、WARNING → MONITOR 2.9～3.2 s、柵欄放下後列車才進入）、受困（`IR,A,1` → `SIG,R` ≤ 4.37 s，紅燈期間沒有 `TX IR,E,1`）、緊急按鈕（`EVT,BUTTON` 後 100 ms 內 `SIG,R`）、ToF 故障（最後一筆 `TOF` → `EVT,FAULT` 0.50～0.70 s、之後一直 FAILSAFE）；共通檢查回合正常結束、柵欄每步 ≤ 3°、警示燈交替、沒有 `LOG` 以外的 `DROP`。`--mqtt` 另外對照 `mqtt_logger.py` 的 CSV，每個 `EVT` 都要有相同 `type` 與 `t_ms` 的 `crossing/event`。
+  - 12/19 加入：模擬器送 `TOF` 的最大間隔 < 0.5 s（`tof_fault` 回合除外）；列車接近（`TX IR,A,1`）到完全離開（其後的 `TX IR,X,0`）之間柵欄不升起（R2.2）。
   - `--follow`：即時跟著最新的紀錄唸出提示（情境 3：列車過 A 光束時「請按按鈕」、進入 EMERGENCY 時「請按住 2 秒解除」、長按成立時「可以放開」）。
   - macOS 上的模擬器：`/opt/homebrew/bin/python3.12 -m venv simulator/.venv` 後安裝 `simulator/requirements.txt`；字型已加入 macOS 的黑體（12/19 修改）。
 - **量測**：`EVT` 訊息附 `time_us_64()` 時間戳；必要時以 GP26／GP27 翻轉電位供邏輯分析儀量測。
@@ -293,6 +294,10 @@ void sim_link_send_evt(const char *name, uint64_t t_us);
 ```
 
 - 多個 task 呼叫 `sim_link_send_*` 時，由輸出層以 mutex 保護，避免兩行訊息交錯。
+- **IR 事件的觸發時機**（12/19 修改 `sim_link.c` 的 `handle_ir()`，另開 commit）：`A`、`E` 在光束由通變遮斷時產生 `EV_IR_APPROACH`／`EV_IR_ENTRY`；`X` 改為由遮斷變通（車尾通過）時才產生 `EV_IR_EXIT`。沒有先遮斷就收到 `IR,X,0`（開機、重新連線）不產生事件；重新連線時模擬器重送的 `IR,X,1` 不改變光束狀態，也不會重複觸發。
+  - **原因**：12/19 全系統串聯時，`IR,X,1`（車頭到達出口）就觸發 R2.2，柵欄在 `IR,X,0`（車尾通過）前約 1.8 s 已完全升起（情境 1：升起 +11.64 s、`IR,X,0` +14.03 s；情境 2 十回皆同）。計畫書原寫「三道光束都在由通變遮斷時產生」，`fake_pico.py` 則以 `IR,X,0` 判定離開，兩邊不一致。
+  - **影響範圍**：程式只改 `sim_link.c`；`events.h` 只更新 `EV_IR_EXIT` 的註解（列舉值不變）。狀態機、`EVT,IR_EXIT` 與 MQTT 格式不變（只是時間點變晚）；模擬器原本就會送 `IR,X,0`，不需修改。R4.5 的 `train_pos` 在 `EV_IR_EXIT` 時改為「沒有列車」，語意變成「列車完全離開」。X 光束持續遮斷（感測器故障）時柵欄不會升起，屬偏安全的失效方向。同步修改計畫書第四節、`docs/protocol.md`（第一節的 Pico 端處理與 4.4 時序表）、R2.2；`tools/serial_scenario.py` 的 `pass_train` 改為 `IR,X,1` 後檢查仍在 CROSSING、`IR,X,0` 後才期望離開；`tools/demo_check.py` 新增「列車完全離開前柵欄不升起」。
+  - **驗證**：`test_sim_link` 新增 6 個測試（X 遮斷不產生、恢復時產生且時間為恢復那一行、沒有遮斷就恢復不產生、重複遮斷只產生一次、兩列車兩次、E 不受影響）。
 
 ## 6. 目錄結構
 

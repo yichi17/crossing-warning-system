@@ -8,7 +8,7 @@
 typedef enum {
     EV_IR_APPROACH = 0,   // 接近光束 A：通 → 遮斷
     EV_IR_ENTRY,          // 進入光束 E：通 → 遮斷
-    EV_IR_EXIT,           // 離開光束 X：通 → 遮斷
+    EV_IR_EXIT,           // 離開光束 X：遮斷 → 通（車尾通過、列車完全離開；12/19 修改）
     EV_TOF_SAMPLE,        // ToF 距離讀值，value = mm（交給 ObstacleTask）
     EV_OBSTACLE,          // ObstacleTask 判定受困
     EV_CLEAR,             // ObstacleTask 判定淨空

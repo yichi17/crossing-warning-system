@@ -25,7 +25,7 @@
 
 ## R2 自動柵欄控制
 - **R2.1** WHEN 狀態為 `WARNING` 且警示計時達到 `WARNING_DELAY_MS`，系統 SHALL 放下柵欄（`GATE_DOWN_DEG`）並進入 `MONITOR`。
-- **R2.2** WHEN 狀態為 `CROSSING` 且收到 `EV_IR_EXIT`，系統 SHALL 升起柵欄（`GATE_UP_DEG`）、關閉警示、號誌轉綠並回到 `IDLE`（號誌在 R3.6 的情況下為紅燈，離開時一律轉綠）。
+- **R2.2** WHEN 狀態為 `CROSSING` 且收到 `EV_IR_EXIT`（X 光束由遮斷變通，車尾通過、列車完全離開；12/19 修改），系統 SHALL 升起柵欄（`GATE_UP_DEG`）、關閉警示、號誌轉綠並回到 `IDLE`（號誌在 R3.6 的情況下為紅燈，離開時一律轉綠）。
 - **R2.3** 柵欄 SHALL 以平順方式移動（每 `GATE_STEP_MS` 移動 `GATE_STEP_DEG`），不得瞬間跳到目標角度。
 - **R2.4** WHEN 狀態為 `WARNING` 且收到 `EV_IR_ENTRY`（列車在 `WARNING_DELAY_MS` 內即抵達），系統 SHALL 立即放下柵欄並進入 `CROSSING`，受困判定維持關閉（Q5）。
 
