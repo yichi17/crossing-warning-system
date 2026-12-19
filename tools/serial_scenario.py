@@ -6,7 +6,7 @@ serial_scenario.py — 實機情境測試（T11 起使用）
 並依轉移表檢查 STATE、GATE、LAMP、SIG、EVT。只用 Python 標準函式庫（不需 pyserial）。
 
 用法：
-    python3 tools/serial_scenario.py [情境 ...] [--port /dev/cu.usbmodemXXXX] [--log 檔案] [--quiet] [--reboot]
+    python3 tools/serial_scenario.py [情境 ...] [--port /dev/cu.usbmodemXXXX] [--log 檔案] [--quiet] [--reboot] [--net-off | --net-boot-off]
     情境：ping demo1 demo2 demo3 demo3b demo3c demo4 stuck
           all = ping demo1 demo2 demo3 demo3b demo3c（預設）；demo4、stuck 需另外指定且必須放在最後
 
@@ -25,6 +25,16 @@ serial_scenario.py — 實機情境測試（T11 起使用）
       demo3 ：按住 3 秒（觸發，不應解除）→ 再按住 3 秒（解除 → IDLE）
       demo3b：短按（觸發）→ 短按（不應解除）→ 按住 3 秒（解除 → MONITOR，列車通過）
       demo3c：號誌轉紅後短按（標記）→ 按住 3 秒（解除 → MONITOR，車仍在時再次受困）
+
+    --net-off（T13，R6.3 斷網測試；需燒錄有 comm_secrets.h 的版本）：
+      開始前等 LOG,comm,up（最多 60 s）→ 提示「請關掉手機熱點」，等 LOG,comm,wifi_down／mqtt_down（最多 60 s）
+      → 在斷網、CommTask 不斷重試的情況下執行情境 → 提示「請打開手機熱點，並停在個人熱點設定畫面」，
+      等 LOG,comm,up（最多 120 s）。iPhone 熱點重新開啟後只在該畫面打開時讓 Pico 找到（見 design.md）。
+      全程不應出現 LOG,FATAL 或 boot=watchdog。
+    --net-boot-off（T13，開機時沒有網路；需同時加 --reboot）：
+      重新開機前提示「請關掉手機熱點」，等筆電的 en0 失去 IP（最多 60 s）→ 重新開機 → 確認 Pico 連不上
+      （LOG,comm,wifi_fail／wifi_down，且沒有 comm,up）→ 執行情境 → 提示打開熱點並停在個人熱點設定畫面，
+      等 LOG,comm,up（最多 120 s）。全程不應出現 LOG,FATAL 或 boot=watchdog。
 
 結束碼：全部通過為 0，否則為 1。
 """
@@ -393,6 +403,69 @@ def notify(text):
         pass
 
 
+# ---------------------------------------------------------------- 斷網測試（T13，R6.3）
+
+COMM_UP = r"^LOG,(comm,up|alive,.*,comm=up,.*)$"
+COMM_DOWN = r"^LOG,comm,(wifi_down|mqtt_down)$"
+
+
+def net_wait_up(link, name, prompt, timeout):
+    """等 CommTask 連上 broker；prompt 不為 None 時先提示。從現在起算（不看之前的行）。"""
+    sc = Scenario(link, name)
+    if prompt:
+        sc.link._print(f"          ⏳ {prompt}")
+        notify(prompt)
+    if sc.expect(COMM_UP, timeout, f"CommTask 連上 MQTT（{timeout:.0f} s 內）") is not None and prompt:
+        notify("已重新連線")
+    return sc
+
+
+def net_wait_down(link):
+    sc = Scenario(link, "net_off")
+    sc.link._print("          ⏳ 請關掉手機熱點")
+    notify("請關掉手機熱點")
+    if sc.expect(COMM_DOWN, 60.0, "CommTask 偵測到斷線（60 s 內）") is not None:
+        notify("已斷線，開始測試")
+    return sc
+
+
+def laptop_wait_offline(timeout=60.0):
+    """等筆電的 en0 沒有 IP（熱點已關）。在開始送 TOF 之前呼叫，可以阻塞。"""
+    print("          ⏳ 請關掉手機熱點", flush=True)
+    notify("請關掉手機熱點")
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        ip = subprocess.run(["ipconfig", "getifaddr", "en0"], capture_output=True, text=True).stdout.strip()
+        if not ip:
+            print("          ✅ 筆電已離開熱點（en0 沒有 IP）", flush=True)
+            notify("熱點已關，開始測試")
+            return True
+        time.sleep(1.0)
+    return False
+
+
+def net_check_offline(link):
+    """開機後 Pico 連不上網路：出現 wifi_fail／wifi_down，且沒有 comm,up。"""
+    sc = Scenario(link, "net_boot_off")
+    sc.mark, sc.mark_t = 0, link.now()  # 從開啟序列埠起算
+    if sc.expect(r"^LOG,comm,(wifi_fail,.*|wifi_down)$", 30.0, "Pico 回報 Wi-Fi 連不上（30 s 內）") is not None:
+        sc.expect_absent("LOG,comm,up", "沒有連上 MQTT")
+    return sc
+
+
+def net_check_healthy(link, start):
+    """從第 start 行起沒有 FATAL、沒有 watchdog 重新開機（R6.3）。"""
+    sc = Scenario(link, "net_health")
+    lines = [line for _, line in link.lines[start:]]
+    fatal = [l for l in lines if l.startswith("LOG,FATAL")]
+    wd = [l for l in lines if "boot=watchdog" in l]
+    sc.check(not fatal, f"斷網期間沒有 LOG,FATAL（{fatal[:1] or '無'}）")
+    sc.check(not wd, "斷網期間沒有 watchdog 重新開機")
+    drops = [int(m.group(1)) for l in lines for m in [re.search(r"event_dropped=(\d+)", l)] if m]
+    sc.check(not drops or max(drops) == 0, f"事件佇列沒有丟棄（event_dropped 最大 {max(drops) if drops else '—'}）")
+    return sc
+
+
 # ---------------------------------------------------------------- 按鈕（T6a：長按解除，R4.4、R4.5）
 
 BTN = r"^EVT,BUTTON,(\d+)$"
@@ -703,7 +776,11 @@ def main():
     ap.add_argument("--log")
     ap.add_argument("--quiet", action="store_true", help="不跳通知、不唸語音提示")
     ap.add_argument("--reboot", action="store_true", help="開始前以 picotool reboot -f 重新開機（離開 FAILSAFE）")
+    ap.add_argument("--net-off", action="store_true", help="T13 斷網測試：等 MQTT 連上 → 提示關熱點 → 執行情境 → 提示開熱點")
+    ap.add_argument("--net-boot-off", action="store_true", help="T13 開機時沒有網路：提示關熱點 → 重新開機 → 執行情境 → 提示開熱點")
     args = ap.parse_args()
+    if args.net_boot_off and (args.net_off or not args.reboot):
+        ap.error("--net-boot-off 需要同時加 --reboot，且不能和 --net-off 一起使用")
     global NOTIFY
     NOTIFY = not args.quiet
 
@@ -720,9 +797,11 @@ def main():
     port = args.port or next(iter(sorted(glob.glob("/dev/cu.usbmodem*"))), None)
     if not port:
         sys.exit("找不到 /dev/cu.usbmodem*：Pico 是否已接上並執行 crossing.uf2？")
-    spoken = any(n.startswith("demo3") or n == "stuck" for n in names)  # 有語音提示的情境
+    spoken = args.net_off or args.net_boot_off or any(n.startswith("demo3") or n == "stuck" for n in names)  # 有語音提示的情境
     if NOTIFY and spoken:
         find_voice()  # 會阻塞，必須在開始送 TOF 之前
+    if args.net_boot_off and not laptop_wait_offline():
+        sys.exit("60 s 內筆電仍在熱點上（en0 有 IP）：請確認手機熱點已關閉")
     if args.reboot:
         reboot_pico(port)
 
@@ -732,6 +811,16 @@ def main():
     try:
         link.set_tof(TOF_NO_CAR)
         link.pump(1.5)  # 讀掉開啟前殘留的輸出，並收到一次定期重送
+        net_start = 0
+        if args.net_off:
+            link._print("\n===== net_up（等 MQTT 連上）")
+            results.append(net_wait_up(link, "net_up", None, 60.0))
+            link._print("\n===== net_off（關掉熱點）")
+            net_start = len(link.lines)
+            results.append(net_wait_down(link))
+        if args.net_boot_off:
+            link._print("\n===== net_boot_off（開機時沒有網路）")
+            results.append(net_check_offline(link))
         for n in names:
             link._print(f"\n===== {n}")
             try:
@@ -741,6 +830,10 @@ def main():
                 sc.check(False, f"序列埠中斷（{e}）")
                 results.append(sc)
                 break
+        if args.net_off or args.net_boot_off:
+            link._print("\n===== net_restore（打開熱點）")
+            results.append(net_wait_up(link, "net_restore", "請打開手機熱點，並停在個人熱點設定畫面", 120.0))
+            results.append(net_check_healthy(link, net_start))
     except LinkLost as e:
         sys.exit(f"序列埠中斷（{e}）")
     finally:
