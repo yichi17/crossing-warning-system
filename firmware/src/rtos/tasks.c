@@ -8,6 +8,7 @@
 
 #include "alarm_pattern.h"
 #include "button_hold.h"
+#include "comm.h"
 #include "config.h"
 #include "crossing_fsm.h"
 #include "event_queue.h"
@@ -60,6 +61,9 @@ static uint32_t now_ms(void) { return to_ms_since_boot(get_absolute_time()); }
 
 uint32_t tasks_obstacle_dropped_count(void) { return obst_dropped; }
 
+static volatile bool alarm_on_now; /* 最後一次要求的警示開關（T13：crossing/status 的 alarm） */
+bool tasks_alarm_on(void) { return alarm_on_now; }
+
 /* ======================= CrossingTask ======================= */
 
 /* 把狀態機的決定分派出去：STATE、號誌直接輸出；柵欄、警示、受困偵測交給各自的 task */
@@ -75,6 +79,7 @@ static void apply_actions(const fsm_actions_t *a)
         xTaskNotify(gate_task_handle, (uint32_t)a->gate_deg, eSetValueWithOverwrite);
     }
     if (a->set_alarm) {
+        alarm_on_now = a->alarm_on;
         xTaskNotify(alarm_task_handle, a->alarm_on ? 1u : 0u, eSetValueWithOverwrite);
     }
     if (a->set_obstacle_check) {
@@ -94,6 +99,7 @@ static void handle_event(const event_t *ev)
     fsm_handle_event(&fsm, ev, now_ms(), &a);
     out_evt(ev->type, ev->t_us); /* R8.1：t_us 為事件產生的時間 */
     apply_actions(&a);
+    comm_post_event(ev->type, fsm.state, ev->t_us); /* R6.1：不阻塞，失敗只計數（R6.3） */
 }
 
 static void crossing_task(void *arg)
@@ -136,6 +142,9 @@ static void crossing_task(void *arg)
         /* 每一圈都 tick，避免 ToF 讀值密集時延後 WARNING → MONITOR（design.md 第 3 節） */
         fsm_tick(&fsm, now_ms(), &a);
         apply_actions(&a);
+        if (a.state_changed) { /* 計時轉移（WARNING → MONITOR） */
+            comm_post_timer(a.new_state, time_us_64());
+        }
     }
 }
 
@@ -296,6 +305,7 @@ void tasks_start(bool after_watchdog_reset)
      * 緊接在 hw_init() 之後（相隔數微秒，伺服來不及轉動），柵欄不會先升起再放下（R5.3） */
     init_gate_deg       = (uint8_t)a.gate_deg;
     init_alarm_on       = a.alarm_on;
+    alarm_on_now        = a.alarm_on;
     init_obstacle_check = a.obstacle_check_on;
     out_gate(init_gate_deg);
     out_state(a.new_state);

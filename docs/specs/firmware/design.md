@@ -161,6 +161,21 @@ void              safety_policy_fault_posted(safety_policy_t *p);   /* EV_FAULT 
 
 `stop_now` 只在停止的那一圈為 true，供 SafetyTask 送出一次 `LOG,FATAL,heartbeat,<task>`。
 
+### 2.6 mqtt_format、comm_backoff（R6，T13）
+
+```c
+bool mqtt_format_event(char *buf, size_t len, event_type_t type, fsm_state_t state, uint64_t t_us);
+bool mqtt_format_timer(char *buf, size_t len, fsm_state_t state, uint64_t t_us);
+bool mqtt_format_boot(char *buf, size_t len, fsm_state_t state, uint64_t t_us, bool booted_by_watchdog);
+bool mqtt_format_status(char *buf, size_t len, const mqtt_status_t *s);
+void     comm_backoff_reset(comm_backoff_t *b);
+uint32_t comm_backoff_next(comm_backoff_t *b);   /* 1 s、2 s、4 s…，最多 COMM_RETRY_MAX_MS（30 s） */
+```
+
+- `mqtt_format_*` 產生 `docs/protocol.md` 第二節的 JSON，名稱沿用 `fsm_event_name()`、`fsm_state_name()`，與序列埠 `EVT`、`STATE` 一致。放不下時回傳 `false` 且 `buf` 為空字串，CommTask 不會送出截斷的 JSON。`t_ms` 以 64 位元輸出，不會在 49.7 天後溢位。
+- `comm_backoff` 先比較再加倍，長時間重試也不會溢位成 0；連上後 `reset`。
+- 兩者都是純 C，以 `test_mqtt_format`、`test_comm_backoff` 逐字、逐值測試；CommTask 只負責呼叫。
+
 ## 3. rtos/ task 設計
 
 | Task | 優先權 | 觸發 | 工作 | 需求 |
@@ -171,8 +186,9 @@ void              safety_policy_fault_posted(safety_policy_t *p);   /* EV_FAULT 
 | GateTask | 中（3） | 目標角度（task notification，覆寫） | 每 `GATE_STEP_MS` 以 `gate_next_deg()` 朝目標移動 `GATE_STEP_DEG`，每步 `out_gate()`；移動中目標改變立即反向 | R2.3 |
 | AlarmTask | 中（3） | 警示開／關（task notification）＋ 每 `LAMP_PERIOD_MS` | 依 `alarm_pattern()` 左右交替、警鈴持續；開啟時立即輸出，不等週期 | R1.2、R1.3 |
 | SafetyTask | 2 | 每 `SAFETY_PERIOD_MS`（100 ms） | 啟動時 `watchdog_enable(WATCHDOG_TIMEOUT_MS)`；每圈檢查 ToF 逾時與 5 個 task 的心跳，依 `safety_policy` 投遞 `EV_FAULT`、餵或停止餵 watchdog | R5.1、R5.2 |
-| CommTask | 最低 | 紀錄佇列 + 每 1 s | Wi-Fi 連線、MQTT 發布；失敗只重試不影響其他 task | R6 |
-| HeartbeatTask | 1 | 每 0.5 s | 板載 LED 閃爍；每 10 s `LOG,alive,<秒>,boot=<normal/watchdog>,buzzer_muted=<0/1>,event_dropped=<n>,obst_dropped=<n>` | — |
+| CommTask | 1 | CommTask 佇列（長度 16）＋ 每 `COMM_STATUS_PERIOD_MS`（1 s） | Wi-Fi 連線、MQTT 發布 `crossing/event` 與 `crossing/status`；失敗依 `comm_backoff` 重試，不影響其他 task | R6 |
+| HeartbeatTask | 1 | 每 0.5 s | 初始化 CYW43 後通知 CommTask；板載 LED 閃爍；每 10 s `LOG,alive,<秒>,boot=<normal/watchdog>,buzzer_muted=<0/1>,event_dropped=<n>,obst_dropped=<n>,comm=<狀態>,comm_dropped=<n>` | — |
+| CYW43 驅動、lwIP tcpip | 1 | SDK 建立 | Wi-Fi 晶片驅動與 TCP/IP；優先權由 `CYW43_TASK_PRIORITY`（CMake）與 `TCPIP_THREAD_PRIO`（`lwipopts.h`）從 SDK 預設的 4 降為 1 | R6.3 |
 
 優先權欄的數字為實作值（`tskIDLE_PRIORITY + n`，`configMAX_PRIORITIES` 為 8）；SafetyTask 於 T12 加入，CommTask 於 T13 加入。每個 task 的堆疊為 1024 words（`out_log` 使用 `vsnprintf`）。
 
@@ -186,13 +202,25 @@ void              safety_policy_fault_posted(safety_policy_t *p);   /* EV_FAULT 
   - **已知風險**：若電腦開著序列埠卻不讀取，USB stdio 寫入會等待逾時，持有序列埠 mutex 的 task 可能超過 1 s 沒有回報而觸發重新開機。Demo 時模擬器持續讀取，不會發生。
 - **測試用卡住選項**：CMake 選項 `CROSSING_TEST_STUCK_TASK`（預設 `OFF`，設定時 CMake 印出警告）。開啟時一般開機 15 秒後 CrossingTask 送出 `LOG,test,stuck,crossing` 並永遠阻塞，驗證心跳逾時 → 重新開機 → FAILSAFE；watchdog 重新開機後不再停住，避免一直重開。只用於獨立的建置目錄 `build-stuck/`。
 
+- **CommTask**（T13，`src/rtos/comm.c`，R6.1～R6.3）：
+  - **R6.3 的隔離**：CommTask、Wi-Fi 驅動 task、lwIP tcpip task 優先權都是 1，低於所有平交道 task 與 SafetyTask（2）。網路忙碌或等待逾時只會延後 CommTask 自己與 HeartbeatTask；CommTask 不受 SafetyTask 監控。SDK 預設 Wi-Fi 驅動 task 為 `tskIDLE_PRIORITY + 4`，會高於 GateTask、AlarmTask 與 SafetyTask，因此必須調低。
+  - **事件來源**：CrossingTask 在 `handle_event()` 之後呼叫 `comm_post_event(type, 處理後的狀態, t_us)`；`fsm_tick()` 造成狀態改變時呼叫 `comm_post_timer()`。兩者只把 16 位元組的訊息放進 CommTask 佇列，**等待時間 0**，佇列滿時丟棄並計數，絕不阻塞 CrossingTask。
+  - **狀態快照**：`crossing/status` 的 `state`、`gate`、`signal` 由 `out_snapshot()` 在序列埠 mutex 內複製輸出層記住的目前值（與定期重送的值相同）；`alarm` 為 CrossingTask 最後一次要求的警示開關（`tasks_alarm_on()`），不用燈號推算（左右交替閃爍時兩燈可能同時暗）。
+  - **連線流程**：等 HeartbeatTask 完成 `cyw43_arch_init()` → `cyw43_arch_enable_sta_mode()` → 每圈先確認 Wi-Fi（`cyw43_tcpip_link_status`），斷線則 `cyw43_arch_wifi_connect_timeout_ms(10 s)`；再確認 MQTT，斷線則 `mqtt_client_connect()` 並最多等 5 s 的連線回呼。任何一步失敗就依 `comm_backoff` 等 1、2、4…30 s 再試，連上後歸零。開機後第一次連上 broker 發布 `BOOT`。
+  - **未連線時的訊息直接丟棄**（計入 `dropped`），不累積、不補送：序列埠的 `EVT`／`STATE` 才是完整紀錄，MQTT 只是遠端監看（計畫書風險表：MQTT 失效時事件紀錄改由序列埠的 `EVT`）。
+  - **lwIP 呼叫一律在 `cyw43_arch_lwip_begin()`／`end()` 之間**；QoS 0、不保留、keepalive 10 s、client id `crossing-pico`。連線狀態改變時送 `LOG,comm,<starting|wifi_down|mqtt_down|up>`，失敗送 `LOG,comm,wifi_fail,rc=<n>`／`LOG,comm,mqtt_fail,err=<n>`，取得 IP 時送 `LOG,comm,wifi_ip,<ip>`。
+  - **帳密不進 repo**：Wi-Fi SSID、密碼與 broker IP 放在 `firmware/comm_secrets.h`（列在 `.gitignore`，範本 `comm_secrets.example.h`）。CMake 找不到此檔時定義不出 `CROSSING_COMM_ENABLED`，編出不含網路功能的版本（`comm_*` 都不做事，`LOG,alive` 顯示 `comm=disabled`），組員不需要帳密也能編譯。broker IP 是筆電在熱點上的位址，換熱點時要更新並重新編譯。
+  - **記憶體**：FreeRTOS heap 由 64 KB 調為 128 KB（lwIP、CYW43、CommTask）；`lwipopts.h` 只開 TCP、UDP、DHCP、DNS 與 raw API。
+  - **斷網測試**（12/19 實機）：`serial_scenario.py --net-off` 在情境途中關掉手機熱點，6 s 後 `LOG,comm,wifi_down`；斷網中 demo1、demo2 各 18/18，沒有 FATAL、沒有 watchdog 重新開機、`event_dropped=0`，斷網期間的 10 則訊息計入 `dropped`（R6.3）。
+  - **已知問題：iPhone 熱點重新開啟後 Pico 找不到**：重新開啟個人熱點後，iOS 只在「設定 → 個人熱點」畫面打開時讓非同一 Apple ID 的裝置找到熱點（同 Apple ID 的筆電不受影響）。12/19 實測：熱點打開後 2 分多鐘每次連線都逾時（`rc=-2`）；打開該畫面約 9 s 後 CommTask 自動重連，不需重新開機。SDK 在找不到熱點時也回傳逾時，無法與其他原因區分。**Demo 時熱點斷過就打開該畫面等 Pico 連回**；MQTT 沒連上不影響平交道功能，事件紀錄以序列埠為準。
+
 - **CrossingTask 的迴圈**：等待事件最多 20 ms；收到事件就處理，且**每一圈都呼叫 `fsm_tick`**，不只在等待逾時時呼叫，避免事件密集（如每 50 ms 一筆 `EV_TOF_SAMPLE`）時延後 WARNING → MONITOR 的轉移。
 - **動作分派 `apply_actions()`**（CrossingTask 內）：`STATE` 與號誌直接呼叫輸出層（號誌最先，EMERGENCY 時最緊急）；柵欄目標角度與警示開／關以 task notification（`eSetValueWithOverwrite`）通知 GateTask、AlarmTask；受困偵測開／關以訊息送進 ObstacleTask 佇列。
 - **受困偵測開關走 ObstacleTask 的佇列**（12/13 修改，取代原本的 `volatile` 旗標）：開關訊息與 ToF 讀值都由 CrossingTask 依序送進同一個佇列，ObstacleTask 看到的先後順序與狀態機轉移完全一致，不會把開關前的讀值算進新的一輪。每次收到「開」都重設 `obstacle_filter`（T6a 起，已開啟時也重設）：按鈕解除後回到 MONITOR 時，濾波器不會停在「已判定受困」而在車仍在時顯示綠燈。
 - **長按偵測**（T6a，R4.4）：CrossingTask 每一圈（最長 20 ms）呼叫 `hw_button_is_pressed()`，交給 core 的 `button_hold`；連續按住滿 `BUTTON_LONG_PRESS_MS` 時產生 `EV_BUTTON_LONG`（`t_us` 為達到的時間），與其他事件同樣經狀態機、送 `EVT`、分派動作。按下的 `EV_BUTTON` 由中斷投遞，一定比 2 秒後的長按先處理。`hw_button_is_pressed()` 只讀取 `hw_io.c` 的變數、不驅動元件，因此不經輸出層的 mutex。
 - **時間戳**：`EVT` 的 `t_us` 為事件產生的時間（`sim_link` 解析時、按鈕中斷時）；`EV_OBSTACLE`／`EV_CLEAR` 沿用確認的那一筆 ToF 讀值的時間，供 T14 計算反應時間。
 - **事件投遞**（`src/rtos/event_queue.c`）：`event_post()`、`event_post_from_isr()` 一律不等待，佇列滿時丟棄並計數，由 HeartbeatTask 的 LOG 回報。按鈕回呼在中斷中執行，只呼叫 `event_post_from_isr()`；`configMAX_SYSCALL_INTERRUPT_PRIORITY` 為 16，SDK 預設中斷優先權 0x80 低於此值，可合法使用 FromISR API。按鈕在 CrossingTask 啟動後才以 `hw_button_init()` 註冊，避免排程器啟動前的中斷要求切換 task。
-- **開機順序**（`main.c`）：`watchdog_enable_caused_reboot()` → `stdio_init_all()` → `out_init()` → `tasks_start(booted_by_watchdog)`（`fsm_init`、送出初始輸出、建立佇列與 tasks、`sim_link_init(event_post)`）→ `safety_start()` → HeartbeatTask → `vTaskStartScheduler()`。開機時 USB 序列埠尚未被電腦辨識，初始輸出會遺失，由每秒的定期重送補上；開機原因因此改由 HeartbeatTask 每 10 秒的 LOG 回報。
+- **開機順序**（`main.c`）：`watchdog_enable_caused_reboot()` → `stdio_init_all()` → `out_init()` → `tasks_start(booted_by_watchdog)`（`fsm_init`、送出初始輸出、建立佇列與 tasks、`sim_link_init(event_post)`）→ `safety_start()` → `comm_start(booted_by_watchdog)` → HeartbeatTask → `vTaskStartScheduler()`。開機時 USB 序列埠尚未被電腦辨識，初始輸出會遺失，由每秒的定期重送補上；開機原因因此改由 HeartbeatTask 每 10 秒的 LOG 回報。
   - **R5.3 的判斷**：`watchdog_enable_caused_reboot()` 只在「啟用 watchdog 後逾時」造成的重新開機為 true。上電、`picotool load -x -f` 與 `picotool reboot -f`（經 USB reset 介面呼叫 `watchdog_reboot()`，會清除判斷用的 scratch 暫存器）都是一般開機，回到 IDLE。
 - **建立失敗**：Pico SDK 預設以 Release 編譯，`assert` 被關閉，`configASSERT` 不會檢查；佇列與 task 建立失敗一律明確 `panic("LOG,FATAL,…")`（記憶體不足另由 `vApplicationMallocFailedHook` panic）。
 - **輸出層 `out.c`**（R7.1，T10）：韌體中唯一驅動實體元件與寫入 USB 序列埠的地方，介面見 `src/rtos/out.h`。
@@ -212,15 +240,17 @@ void              safety_policy_fault_posted(safety_policy_t *p);   /* EV_FAULT 
 - **韌體**：`firmware/CMakeLists.txt` 使用 `pico_sdk_import.cmake`（取自 Pico SDK 2.2.0 `external/`）與 `FreeRTOS_Kernel_import.cmake`（取自 raspberrypi/FreeRTOS-Kernel 的 `portable/ThirdParty/GCC/RP2350_ARM_NTZ/`，依 `PICO_BOARD` 自動選用 `RP2350_ARM_NTZ` port）；兩者分別讀取 `PICO_SDK_PATH`、`FREERTOS_KERNEL_PATH`。`PICO_BOARD=pico2_w`；啟用 USB stdio、關閉 UART stdio。
   - FreeRTOS 以**單核**（`configNUMBER_OF_CORES 1`）執行，heap_4、tick 1 ms，設定於 `src/rtos/FreeRTOSConfig.h`；啟用堆疊溢位與記憶體不足 hook（印出 `LOG,FATAL,…` 後 `panic()`）。
   - `src/core/` 編成靜態函式庫 `crossing_core`（與電腦端測試同一批檔案）；`hw_io.c`、`sim_link.c` 與 `src/rtos/` 編進執行檔 `crossing`。
-  - 板載 LED 經 CYW43 控制，連結 `pico_cyw43_arch_sys_freertos`；`cyw43_arch_init()` 須在排程器啟動後於 task 內呼叫。T13 加入 MQTT 時改為 `pico_cyw43_arch_lwip_sys_freertos`。
+  - 板載 LED 與 Wi-Fi 經 CYW43 控制，T13 起連結 `pico_cyw43_arch_lwip_sys_freertos` 與 `pico_lwip_mqtt`（lwIP 設定在 `src/rtos/lwipopts.h`）；`cyw43_arch_init()` 須在排程器啟動後於 task 內呼叫（HeartbeatTask）。
+  - `firmware/comm_secrets.h` 存在時才啟用 CommTask；檢查啟用版本能否編譯時可用 `-DCROSSING_COMM_SECRETS=<範本路徑>` 指定範本（假帳密，只檢查編譯）。
 - **接線測試韌體 `crossing_hwtest`**（T9a）：與 `crossing` 同一個 `CMakeLists.txt`，`cmake --build build` 一併產生 `build/crossing_hwtest.uf2`。只連結 `hw_io.c`，不含 FreeRTOS、狀態機與 `sim_link`，把變因限縮在接線與 `hw_io.c`；自動循環驅動每個元件並以 `LOG,HWTEST,…` 說明應看到的結果，按鈕事件記錄累計次數與間隔（中斷只記時間，主迴圈列印）。換元件、搬動麵包板或 Demo 前可重複使用；測完燒回 `crossing.uf2`。
 - **電腦端測試**：`firmware/test/CMakeLists.txt` 只編譯 `src/core/*.c` 與 `test/*.c`，使用 Unity 測試框架（以 CMake FetchContent 取得）；以 `ctest` 執行。
   - `test_sim_link`、`test_out` 另外加入 `test/stubs/` 的替身（Pico SDK 的 `printf`／`getchar`、FreeRTOS 的 mutex 與排程器狀態、`hw_io`），替身只加在這兩個測試的 include 路徑，不影響 core 的純 C 檢查。`test_out` 使用吳柏霖交付的真實 `sim_link.c`，檢查實際送出的序列埠字串，並檢查每一行輸出與每次 `hw_io` 呼叫都在持有 mutex 時發生。
-- **測試對應**：第 2.1 節轉移表的每一列至少一個測試；`obstacle_filter`、`tof_monitor`、`task_watch` 的門檻與邊界各至少一個測試；`gate_motion`（R2.3）、`alarm_pattern`（R1.2、R1.3）、`button_hold`（R4.4）、`safety_policy`（R5.1、R5.2）以純 C 測試，tasks 只負責計時與呼叫。
+- **測試對應**：第 2.1 節轉移表的每一列至少一個測試；`obstacle_filter`、`tof_monitor`、`task_watch` 的門檻與邊界各至少一個測試；`gate_motion`（R2.3）、`alarm_pattern`（R1.2、R1.3）、`button_hold`（R4.4）、`safety_policy`（R5.1、R5.2）、`mqtt_format`、`comm_backoff`（R6）以純 C 測試，tasks 只負責計時與呼叫。
 - **開發用靜音**：CMake 選項 `CROSSING_MUTE_BUZZER`（預設 `OFF`）。開啟時 `out_buzzer()` 一律關閉警鈴，設定時 CMake 會印出警告；HeartbeatTask 的 LOG 會顯示 `buzzer_muted=1`。Demo 與 T14 量測一律用預設的正式版本。
 - **實機情境測試 `tools/serial_scenario.py`**（T11）：只用 Python 標準函式庫，經 USB 序列埠暫代模擬器送出協定訊息，記錄每一行回傳與時間，並檢查轉移表、柵欄平順移動（每步 ≤ 3°）、警示燈交替、WARNING → MONITOR 約 3 秒、所有回傳都符合協定格式（沒有交錯）。情境：`ping`、`demo1`（正常通過）、`demo2`（車輛受困）、`demo3`（IDLE 按下按鈕再長按解除）、`demo3b`（列車接近中按下、長按解除後列車通過）、`demo3c`（受困觸發後長按解除，車仍在時再次判定受困）；`demo3`～`demo3c` 需人按實體按鈕。
   - **T12 起**：和模擬器一樣每 50 ms 持續送出 `TOF`（無車 8190），受困情境改為切換數值；腳本結束停止送出後 Pico 會進入 FAILSAFE，因此新增 `--reboot`（開始前 `picotool reboot -f`）。新增 `demo4`（停止送 `TOF` → FAILSAFE，之後的事件全部忽略）與 `stuck`（搭配 `build-stuck/`：task 卡住 → 重新開機 → FAILSAFE，柵欄維持放下），兩者結束時停在 FAILSAFE，只能放在最後。語音與通知提示改為不等待，避免中斷 `TOF`。
   - **已知問題：`picotool reboot -f` 偶爾不結束**（12/17～12/18 實機調查）：在 macOS 上約 2/10 的機率，Pico 已重新開機（序列埠約 0.15 s 消失、0.9 s 回來），picotool 卻不結束。沒有 watchdog 的 T6a 韌體對照 10 次同樣 2/10，Pico 每次都有重新開機，因此判定與韌體無關，屬 picotool／macOS 的 USB 層問題，不再追查。`--reboot` 因此不等 picotool 結束，改以「序列埠消失再回來」判斷成功，成功後中止 picotool；序列埠 15 秒內沒有回來才算失敗並提示拔插 USB。另外曾有一次插在另一個 USB 孔（bus 0）時，重新開機後 USB 沒有被重新辨識（程式仍在執行），拔插後改用 bus 1 未再發生。
+  - **T13 起**：`--net-off`（等 MQTT 連上 → 語音提示關熱點 → 等 `LOG,comm,wifi_down`／`mqtt_down` → 斷網中執行情境 → 提示打開熱點並停在個人熱點設定畫面 → 等 `LOG,comm,up`）與 `--net-boot-off`（提示關熱點、等筆電 en0 沒有 IP → `--reboot` → 確認 `wifi_fail` → 執行情境 → 同樣提示打開熱點並等重連）；兩者最後都檢查全程沒有 `LOG,FATAL`、`boot=watchdog`，且 `event_dropped=0`（R6.3）。
 - **量測**：`EVT` 訊息附 `time_us_64()` 時間戳；必要時以 GP26／GP27 翻轉電位供邏輯分析儀量測。
 
 ## 5. 共用介面（12/9 定案）
@@ -268,13 +298,14 @@ firmware/
 ├─ pico_sdk_import.cmake、FreeRTOS_Kernel_import.cmake   建置匯入檔（T9）
 ├─ events.h、hw_io.h   共用介面
 ├─ hw_io.c、sim_link.c/.h   吳柏霖交付，黃羿齊維護
+├─ comm_secrets.example.h   Wi-Fi／broker 設定範本；實際的 comm_secrets.h 不 commit（T13）
 ├─ src/
-│  ├─ core/            crossing_fsm.c/.h、obstacle_filter.c/.h、tof_monitor.c/.h、gate_motion.c/.h、alarm_pattern.c/.h、button_hold.c/.h、task_watch.c/.h、safety_policy.c/.h、config.h
-│  ├─ rtos/            main.c、tasks.c/.h、event_queue.c/.h、out.c/.h、safety.c/.h、comm.c、FreeRTOSConfig.h
+│  ├─ core/            crossing_fsm.c/.h、obstacle_filter.c/.h、tof_monitor.c/.h、gate_motion.c/.h、alarm_pattern.c/.h、button_hold.c/.h、task_watch.c/.h、safety_policy.c/.h、mqtt_format.c/.h、comm_backoff.c/.h、config.h
+│  ├─ rtos/            main.c、tasks.c/.h、event_queue.c/.h、out.c/.h、safety.c/.h、comm.c/.h、FreeRTOSConfig.h、lwipopts.h
 │  └─ hwtest/          hwtest_main.c（接線測試韌體 crossing_hwtest，T9a）
 └─ test/
    ├─ CMakeLists.txt
-   ├─ test_crossing_fsm.c、test_obstacle_filter.c、test_tof_monitor.c、test_gate_motion.c、test_alarm_pattern.c、test_button_hold.c、test_task_watch.c、test_safety_policy.c、test_sim_link.c、test_out.c
+   ├─ test_crossing_fsm.c、test_obstacle_filter.c、test_tof_monitor.c、test_gate_motion.c、test_alarm_pattern.c、test_button_hold.c、test_task_watch.c、test_safety_policy.c、test_mqtt_format.c、test_comm_backoff.c、test_sim_link.c、test_out.c
    └─ stubs/           替身：Pico SDK（pico/、pico_stub.c）、FreeRTOS（freertos/）、hw_io（hw_io_fake.c）
 ```
 

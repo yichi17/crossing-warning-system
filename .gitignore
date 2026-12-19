@@ -4,3 +4,6 @@ build*/
 
 # macOS
 .DS_Store
+
+# T13：Wi-Fi 帳密與 broker 位址（範本 firmware/comm_secrets.example.h 要 commit）
+firmware/comm_secrets.h

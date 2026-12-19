@@ -148,3 +148,15 @@ void out_serial_poll(void)
     sim_link_poll();
     unlock(l);
 }
+
+void out_snapshot(out_snapshot_t *s)
+{
+    const bool l   = lock();
+    s->state_known = cur.state_known;
+    s->state       = cur.state;
+    s->gate_deg    = cur.gate_deg;
+    s->lamp_left   = cur.lamp_left;
+    s->lamp_right  = cur.lamp_right;
+    s->signal      = cur.signal;
+    unlock(l);
+}

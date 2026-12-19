@@ -41,6 +41,16 @@ void out_evt(event_type_t type, uint64_t t_us); /* EVT,<name>,<t_us>（R8.1）�
 void out_log(const char *fmt, ...)              /* LOG,<文字>；換行字元改為空白，過長截斷 */
     __attribute__((format(printf, 1, 2)));
 
+/* ---- 目前輸出值的快照（T13：CommTask 的 crossing/status） ---- */
+typedef struct {
+    bool        state_known; /* 尚未送過 STATE 時為 false，state 無意義 */
+    fsm_state_t state;
+    uint8_t     gate_deg;
+    bool        lamp_left, lamp_right;
+    hw_signal_t signal;
+} out_snapshot_t;
+void out_snapshot(out_snapshot_t *s); /* 在臨界區內複製輸出層記住的目前值；不送出任何訊息 */
+
 /* ---- 序列埠 ---- */
 void out_resend_all(void);  /* 在同一個臨界區內重送 STATE（已送過時）、GATE、LAMP、SIG 的目前值；不呼叫 hw_io */
 void out_serial_poll(void); /* 持有 mutex 呼叫 sim_link_poll()，讓 PONG 也受保護 */
