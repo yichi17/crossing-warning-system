@@ -392,7 +392,8 @@ def main() -> None:
     pygame.init()
     scr = pygame.display.set_mode((config.SCREEN_W, config.SCREEN_H))
     pygame.display.set_caption("平交道模擬器")
-    font = pygame.font.SysFont("microsoftjhenghei,microsoftyahei,arial", config.FONT_SIZE)
+    # Windows：微軟正黑體；macOS：黑體（STHeiti）或 Arial Unicode（macOS 的 Arial 沒有中文字）
+    font = pygame.font.SysFont("microsoftjhenghei,microsoftyahei,stheitimedium,arialunicode,arial", config.FONT_SIZE)
     clock = pygame.time.Clock()
     clock.tick()
     try:
