@@ -57,9 +57,20 @@ def normal(b, warn_ms=3000):
     b.scn(0, "SCN,normal,start").tx(4000, "IR,A,1")
     b.rx(5, "EVT,IR_APPROACH,100000000").rx(0, "STATE,WARNING").rx(0, "LAMP,1,0").lamps(5)
     b.rx(warn_ms - 2500, "STATE,MONITOR").gate(20, 0, 90).tx(2000, "IR,E,1").rx(5, "EVT,IR_ENTRY,106000000")
-    b.rx(0, "STATE,CROSSING").tx(300, "IR,A,0").tx(100, "IR,X,1").rx(5, "EVT,IR_EXIT,106400000")
+    b.rx(0, "STATE,CROSSING").tx(300, "IR,A,0").tx(100, "IR,X,1").tx(1000, "IR,E,0")
+    b.tx(1500, "IR,X,0").rx(5, "EVT,IR_EXIT,106400000")       # X 恢復（車尾通過）才離開
     b.rx(0, "STATE,IDLE").rx(0, "LAMP,0,0").gate(20, 90, 0).rx(0, "SIG,G")
-    b.tx(1000, "IR,E,0").tx(500, "IR,X,0").scn(2000, "SCN,normal,end")
+    b.scn(2000, "SCN,normal,end")
+    return b
+
+
+def normal_early_raise(b):
+    """12/19 之前的韌體：X 遮斷（車頭到達出口）就升起柵欄，車尾還在平交道上。"""
+    b.scn(0, "SCN,normal,start").tx(4000, "IR,A,1")
+    b.rx(5, "EVT,IR_APPROACH,100000000").rx(0, "STATE,WARNING").rx(0, "LAMP,1,0").lamps(5)
+    b.rx(500, "STATE,MONITOR").gate(20, 0, 90).tx(2000, "IR,E,1").rx(5, "STATE,CROSSING")
+    b.tx(400, "IR,X,1").rx(5, "EVT,IR_EXIT,106400000").rx(0, "STATE,IDLE").rx(0, "LAMP,0,0").gate(20, 90, 0)
+    b.rx(0, "SIG,G").tx(1000, "IR,E,0").tx(1500, "IR,X,0").scn(2000, "SCN,normal,end")
     return b
 
 
@@ -167,7 +178,7 @@ def trapped(b, red_at_ms=4250, enter_while_red=False):
     b.tx(4000, "TOF,8190").rx(150, "EVT,CLEAR,108500000").rx(0, "STATE,MONITOR").rx(0, "SIG,G")
     if not enter_while_red:
         b.tx(1500, "IR,E,1").rx(5, "STATE,CROSSING")
-    b.tx(400, "IR,X,1").rx(5, "STATE,IDLE").gate(20, 90, 0).scn(2000, "SCN,trapped,end")
+    b.tx(400, "IR,X,1").tx(2400, "IR,X,0").rx(5, "STATE,IDLE").gate(20, 90, 0).scn(2000, "SCN,trapped,end")
     return b
 
 
@@ -228,8 +239,8 @@ def button(b, press_after_a_ms=2000, sig_delay_ms=1):
     b.scn(0, "SCN,emergency_button,start").tx(4000, "IR,A,1").rx(5, "STATE,WARNING").lamps(4)
     b.rx(press_after_a_ms - 1005, "EVT,BUTTON,102000000").rx(0, "STATE,EMERGENCY").rx(sig_delay_ms, "SIG,R")
     b.rx(3000, "EVT,BUTTON_LONG,105000000").rx(0, "STATE,MONITOR").rx(0, "SIG,G").gate(20, 0, 90)
-    b.tx(3000, "IR,E,1").rx(5, "STATE,CROSSING").tx(400, "IR,X,1").rx(5, "STATE,IDLE").gate(20, 90, 0)
-    b.scn(1000, "SCN,emergency_button,end")
+    b.tx(3000, "IR,E,1").rx(5, "STATE,CROSSING").tx(400, "IR,X,1").tx(2400, "IR,X,0")
+    b.rx(5, "STATE,IDLE").gate(20, 90, 0).scn(1000, "SCN,emergency_button,end")
     return b
 
 
@@ -256,6 +267,36 @@ def tof_fault(b, gap_ms=560):
     b.rx(gap_ms, "EVT,FAULT,100600000").rx(0, "STATE,FAILSAFE").rx(0, "SIG,R").lamps(2).gate(20, 0, 90)
     b.lamps(6).scn(3000, "SCN,tof_fault,end")
     return b
+
+
+class TestGateHeldUntilExit(unittest.TestCase):
+    """列車接近（IR,A,1）到完全離開（IR,X,0）之間柵欄不升起（R2.2：X 光束恢復才算離開）。"""
+
+    def test_raise_after_exit_ok(self):
+        res = dc.check_round(normal(Builder()).rounds()[0])
+        self.assertTrue([w for ok, w in res if ok and "完全離開" in w], res)
+
+    def test_raise_on_exit_blocked_fails(self):
+        res = dc.check_round(normal_early_raise(Builder()).rounds()[0])
+        self.assertIn("列車完全離開前升起", " ".join(failed(res)))
+
+    def test_raise_without_exit_clear_fails(self):
+        b = Builder().scn(0, "SCN,trapped,start").tx(4000, "IR,A,1").rx(5, "STATE,WARNING").lamps(6)
+        b.rx(0, "STATE,MONITOR").gate(20, 0, 90).tx(2000, "IR,E,1").rx(5, "STATE,CROSSING")
+        b.tx(400, "IR,X,1").rx(5, "STATE,IDLE").gate(20, 90, 0).scn(2000, "SCN,trapped,abort")
+        self.assertIn("列車完全離開前升起", " ".join(failed(dc.check_round(b.rounds()[0]))))
+
+    def test_button_release_while_approaching_raise_fails(self):
+        """R4.5：列車接近中解除緊急狀態要回到 MONITOR（柵欄維持放下），不能升起。"""
+        b = Builder().scn(0, "SCN,emergency_button,start").tx(4000, "IR,A,1").rx(5, "STATE,WARNING").lamps(4)
+        b.rx(500, "EVT,BUTTON,101000000").rx(0, "STATE,EMERGENCY").rx(1, "SIG,R").gate(20, 0, 90)
+        b.rx(3000, "EVT,BUTTON_LONG,104000000").rx(0, "STATE,IDLE").rx(0, "SIG,G").gate(20, 90, 0)
+        b.tx(3000, "IR,E,1").tx(400, "IR,X,1").tx(2400, "IR,X,0").scn(1000, "SCN,emergency_button,end")
+        self.assertIn("列車完全離開前升起", " ".join(failed(dc.check_round(b.rounds()[0]))))
+
+    def test_tof_fault_gate_only_lowers_ok(self):
+        res = dc.check_round(tof_fault(Builder()).rounds()[0])
+        self.assertFalse([w for w in failed(res) if "完全離開" in w], res)
 
 
 class TestTofFault(unittest.TestCase):

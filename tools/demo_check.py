@@ -16,7 +16,8 @@ SCN,<name>,start 與 SCN,<name>,end|abort 包住。本工具依回合檢查計�
   emergency_button 收到 EVT,BUTTON 後 100 ms 內 EMERGENCY 與 SIG,R；最後回到 IDLE
   tof_fault        最後一筆 TX TOF 到 EVT,FAULT 0.50～0.70 s；之後一直是 FAILSAFE，SIG,R、柵欄到 90°
   全部情境          回合正常結束（end）、柵欄每步 ≤ 3°、警示燈左右交替、沒有格式錯誤的行（LOG 以外的 DROP）；
-                   tof_fault 以外的回合：模擬器送 TOF 的最大間隔 < 0.5 s（否則 Pico 會因 ToF 逾時進入 FAILSAFE）
+                   tof_fault 以外的回合：模擬器送 TOF 的最大間隔 < 0.5 s（否則 Pico 會因 ToF 逾時進入 FAILSAFE）；
+                   列車接近（TX IR,A,1）到完全離開（其後的 TX IR,X,0，沒有就到回合結束）之間柵欄不升起（R2.2）
 
 --mqtt：每個 RX EVT,<name>,<t_us> 都要有 crossing/event 的 type = name、t_ms = t_us / 1000（R6.1）。
 只用 Python 標準函式庫。結束碼：全部通過為 0，否則為 1。
@@ -164,6 +165,28 @@ def _red_window_entry(rnd, res, red_t):
     res.append((not entered, "號誌紅燈期間列車沒有進入，停在停車線前" + ("" if not entered else "（列車在紅燈時進入）")))
 
 
+def _gate_held_until_exit(rnd, res):
+    """IR,A,1 到其後的 IR,X,0（車尾通過 X）之間，GATE 值不可變小（柵欄開始升起）。"""
+    a1 = _first(_tx(rnd, "IR,A,1"))
+    if a1 is None:
+        return
+    x0 = _first(_tx(rnd, "IR,X,0"), a1[0])
+    end = x0[0] if x0 else float("inf")
+    prev, raised = None, None
+    for t, l in _rx(rnd, "GATE,"):
+        g = int(l.split(",")[1])
+        if prev is not None and g < prev and a1[0] <= t < end:
+            raised = t
+            break
+        prev = g
+    start = rnd.rows[0][0]
+    x0_txt = f"IR,X,0 +{_secs(start, x0[0]):.2f} s" if x0 else "沒有 IR,X,0"
+    if raised is None:
+        res.append((True, f"柵欄在列車完全離開（IR,X,0）後才升起（{x0_txt}）"))
+    else:
+        res.append((False, f"柵欄在列車完全離開前升起（升起 +{_secs(start, raised):.2f} s，{x0_txt}）"))
+
+
 def check_round(rnd):
     res = []
     _common(rnd, res)
@@ -171,6 +194,7 @@ def check_round(rnd):
     a1 = _first(_tx(rnd, "IR,A,1"))
     if rnd.name != "tof_fault":        # 情境 4 故意停送 TOF
         _tof_gap(rnd, res)
+    _gate_held_until_exit(rnd, res)
     if rnd.name == "normal":
         _seq_check(res, states, ["WARNING", "MONITOR", "CROSSING", "IDLE"], "狀態順序")
         _warn_timing(rnd, res, states)
