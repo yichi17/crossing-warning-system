@@ -294,19 +294,24 @@ def to_idle(sc):
 
 
 def pass_train(sc):
-    """列車進入與離開：CROSSING → IDLE、柵欄平順升起、號誌綠、警示關（R2.2、R3.5／R3.6）。"""
+    """列車進入與離開：CROSSING → IDLE、柵欄平順升起、號誌綠、警示關（R2.2、R3.5／R3.6）。
+    X 光束遮斷（車頭到達出口）時列車仍在平交道上；恢復（車尾通過）才算完全離開（12/19 修改）。"""
     sc.send("IR,E,1")
     sc.expect("STATE,CROSSING", 0.5)
     sc.send("IR,E,0")
+    sc.send("IR,X,1", settle=0.5)
+    sc.expect_absent("EVT,IR_EXIT", "X 遮斷（車頭到達出口）時沒有 EVT,IR_EXIT")
+    sc.expect_absent("STATE,IDLE", "X 遮斷時仍在 CROSSING")
+    gates = set(gate_values(sc.since_mark()))
+    sc.check(gates <= {90}, f"X 遮斷時柵欄維持放下（{sorted(gates) or '無變化'}）")
     begin = len(sc.link.lines)
-    sc.send("IR,X,1")
-    sc.expect(r"^EVT,IR_EXIT,\d+$", 0.5, "收到 EVT,IR_EXIT")
+    sc.send("IR,X,0")
+    sc.expect(r"^EVT,IR_EXIT,\d+$", 0.5, "X 恢復（車尾通過）後收到 EVT,IR_EXIT")
     sc.expect("STATE,IDLE", 0.5)
     sc.expect("SIG,G", 0.5)
     sc.expect("LAMP,0,0", 1.0)
     sc.expect("GATE,0", 1.5, "柵欄升起到 0°")
     check_gate_smooth(sc, sc.link.lines[begin:], 90, 0, "柵欄升起")
-    sc.send("IR,X,0", settle=0.1)
 
 
 # ---------------------------------------------------------------- 情境
