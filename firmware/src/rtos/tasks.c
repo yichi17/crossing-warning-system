@@ -15,6 +15,7 @@
 #include "hw_io.h"
 #include "obstacle_filter.h"
 #include "out.h"
+#include "safety.h"
 #include "sim_link.h"
 
 /* ---- 優先權（N3：CrossingTask 為最高的應用 task） ---- */
@@ -30,6 +31,10 @@
 #define SERIAL_POLL_MS   2    /* sim_link_poll 週期（design.md：每 1～5 ms） */
 #define RESEND_PERIOD_MS 1000 /* 狀態類訊息定期重送（protocol.md 提議 1 秒） */
 #define OBST_QUEUE_LEN   8
+
+#ifdef CROSSING_TEST_STUCK_TASK
+#define STUCK_AFTER_MS 15000 /* 測試用：一般開機 15 秒後 CrossingTask 停住（T12 實機驗證 R5.2） */
+#endif
 
 /* ObstacleTask 的佇列：ToF 讀值與受困偵測開關走同一個佇列，先後順序與 CrossingTask 送出時一致 */
 typedef enum { OBST_MSG_SAMPLE, OBST_MSG_CHECK_ON, OBST_MSG_CHECK_OFF } obst_msg_kind_t;
@@ -49,6 +54,7 @@ static volatile uint32_t obst_dropped;
 static uint8_t init_gate_deg;
 static bool    init_alarm_on;
 static bool    init_obstacle_check;
+static bool    booted_by_watchdog;
 
 static uint32_t now_ms(void) { return to_ms_since_boot(get_absolute_time()); }
 
@@ -100,6 +106,16 @@ static void crossing_task(void *arg)
     button_hold_reset(&hold);
     fsm_actions_t a;
     for (;;) {
+        safety_checkin(SAFETY_TASK_CROSSING);
+#ifdef CROSSING_TEST_STUCK_TASK
+        /* 只在一般開機時停住：watchdog 重新開機後照常執行，避免一直重開 */
+        if (!booted_by_watchdog && now_ms() >= STUCK_AFTER_MS) {
+            out_log("test,stuck,crossing");
+            for (;;) {
+                vTaskDelay(portMAX_DELAY); /* 阻塞、不再回報心跳 */
+            }
+        }
+#endif
         event_t ev;
         if (event_receive(&ev, FSM_TICK_MS)) {
             if (ev.type == EV_TOF_SAMPLE) { /* 不經狀態機、不送 EVT，直接轉給 ObstacleTask */
@@ -139,8 +155,11 @@ static void obstacle_task(void *arg)
     obstacle_filter_reset(&filter);
 
     for (;;) {
+        safety_checkin(SAFETY_TASK_OBSTACLE);
         obst_msg_t m;
-        xQueueReceive(obst_queue, &m, portMAX_DELAY);
+        if (xQueueReceive(obst_queue, &m, pdMS_TO_TICKS(SAFETY_CHECKIN_MS)) != pdTRUE) {
+            continue; /* 沒有讀值：醒來回報心跳 */
+        }
         switch (m.kind) {
         case OBST_MSG_CHECK_ON:
             /* 每次開啟都從「淨空」重新計數，已開啟時也重設（T6a）：按鈕解除後回到 MONITOR 時，
@@ -152,7 +171,7 @@ static void obstacle_task(void *arg)
             check_on = false; /* R3.4 */
             break;
         case OBST_MSG_SAMPLE:
-            /* tof_monitor（R5.1 逾時）於 T12 加入 */
+            safety_tof_feed(); /* R5.1：不論受困偵測是否開啟都要計時 */
             if (check_on) { /* R3.1、R3.3 */
                 const uint16_t mm = m.mm > UINT16_MAX ? UINT16_MAX : (uint16_t)m.mm;
                 switch (obstacle_filter_update(&filter, mm)) {
@@ -173,6 +192,7 @@ static void serial_task(void *arg)
     (void)arg;
     TickType_t last_resend = xTaskGetTickCount();
     for (;;) {
+        safety_checkin(SAFETY_TASK_SERIAL);
         out_serial_poll();
         if (xTaskGetTickCount() - last_resend >= pdMS_TO_TICKS(RESEND_PERIOD_MS)) {
             last_resend += pdMS_TO_TICKS(RESEND_PERIOD_MS);
@@ -187,15 +207,17 @@ static void serial_task(void *arg)
 static void gate_task(void *arg)
 {
     (void)arg;
-    uint8_t    cur    = HW_GATE_UP_DEG; /* hw_init() 後的實際位置 */
+    uint8_t    cur    = init_gate_deg; /* tasks_start() 已直接輸出的位置 */
     uint8_t    target = init_gate_deg;
     TickType_t last   = xTaskGetTickCount();
     for (;;) {
+        safety_checkin(SAFETY_TASK_GATE);
         uint32_t v;
-        if (cur == target) { /* 靜止：等新的目標 */
-            xTaskNotifyWait(0, 0, &v, portMAX_DELAY);
-            target = (uint8_t)v;
-            last   = xTaskGetTickCount();
+        if (cur == target) { /* 靜止：等新的目標，最多 SAFETY_CHECKIN_MS 就醒來回報心跳 */
+            if (xTaskNotifyWait(0, 0, &v, pdMS_TO_TICKS(SAFETY_CHECKIN_MS)) == pdTRUE) {
+                target = (uint8_t)v;
+                last   = xTaskGetTickCount();
+            }
             continue;
         }
         if (xTaskNotifyWait(0, 0, &v, 0) == pdTRUE) { /* 移動中目標改變：立即反向 */
@@ -224,7 +246,8 @@ static void alarm_task(void *arg)
     TickType_t next  = xTaskGetTickCount() + pdMS_TO_TICKS(LAMP_PERIOD_MS);
     alarm_apply(on, phase);
     for (;;) {
-        TickType_t wait = portMAX_DELAY;
+        safety_checkin(SAFETY_TASK_ALARM);
+        TickType_t wait = pdMS_TO_TICKS(SAFETY_CHECKIN_MS); /* 關閉時也定期醒來回報心跳 */
         if (on) { /* 依截止時間計算，避免重複的開啟通知打亂交替節奏 */
             const TickType_t now = xTaskGetTickCount();
             wait = (TickType_t)(next - now) > pdMS_TO_TICKS(LAMP_PERIOD_MS) ? 0 : next - now;
@@ -265,15 +288,18 @@ static void create(TaskFunction_t fn, const char *name, UBaseType_t prio, TaskHa
 void tasks_start(bool after_watchdog_reset)
 {
     fsm_actions_t a;
-    fsm_init(&fsm, after_watchdog_reset, &a);
+    booted_by_watchdog = after_watchdog_reset;
+    fsm_init(&fsm, after_watchdog_reset, &a); /* R5.3：watchdog 重新開機時進入 FAILSAFE */
 
-    /* 初始輸出：排程器尚未啟動，直接呼叫輸出層（不上鎖）。柵欄送出實際位置，由 GateTask 移向目標 */
+    /* 初始輸出：排程器尚未啟動，直接呼叫輸出層（不上鎖）。
+     * 柵欄直接輸出初始角度：一般開機為升起（與 hw_init() 相同）；watchdog 重新開機為放下，
+     * 緊接在 hw_init() 之後（相隔數微秒，伺服來不及轉動），柵欄不會先升起再放下（R5.3） */
     init_gate_deg       = (uint8_t)a.gate_deg;
     init_alarm_on       = a.alarm_on;
     init_obstacle_check = a.obstacle_check_on;
+    out_gate(init_gate_deg);
     out_state(a.new_state);
     out_signal(a.signal);
-    out_gate(HW_GATE_UP_DEG);
     out_lamp(false, false);
     out_buzzer(false);
 

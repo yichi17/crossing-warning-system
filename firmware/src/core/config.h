@@ -34,4 +34,9 @@
 /* R5.1 ToF 讀值逾時 */
 #define TOF_TIMEOUT_MS 500 /* 距上一筆讀值「超過」此時間即逾時（剛好等於不算） */
 
+/* R5.2 task 心跳與硬體 watchdog（T12） */
+#define TASK_HEARTBEAT_TIMEOUT_MS 1000 /* 距上次心跳「超過」此時間即視為卡住（剛好等於不算） */
+#define WATCHDOG_TIMEOUT_MS       2000 /* 停止餵 watchdog 後，最晚在此時間內重新開機 */
+#define SAFETY_PERIOD_MS          100  /* SafetyTask 檢查 ToF 逾時與心跳的週期 */
+
 #endif /* CROSSING_CONFIG_H */

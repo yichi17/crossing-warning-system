@@ -16,11 +16,18 @@ void event_queue_init(void)
     }
 }
 
-void event_post(const event_t *ev)
+bool event_post_try(const event_t *ev)
 {
     if (xQueueSend(queue, ev, 0) != pdTRUE) {
         dropped++;
+        return false;
     }
+    return true;
+}
+
+void event_post(const event_t *ev)
+{
+    (void)event_post_try(ev);
 }
 
 void event_post_from_isr(const event_t *ev)

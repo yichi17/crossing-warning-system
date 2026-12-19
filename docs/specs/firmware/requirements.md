@@ -80,6 +80,7 @@
 | `TOF_TIMEOUT_MS` | 500 |
 | `TASK_HEARTBEAT_TIMEOUT_MS` | 1000 |
 | `WATCHDOG_TIMEOUT_MS` | 2000 |
+| `SAFETY_PERIOD_MS` | 100（SafetyTask 檢查 ToF 逾時與心跳的週期，T12 新增） |
 
 ## 待決事項
 - ~~**Q1**：按鈕觸發的緊急狀態如何解除？~~ 已決定（12/17，T6a）：觸發後再按一次並按住 2 秒解除，依列車位置回到 `IDLE`、`MONITOR` 或 `CROSSING`，見 R4.4、R4.5。

@@ -25,6 +25,8 @@ add_library(crossing_core STATIC
   src/core/gate_motion.c
   src/core/alarm_pattern.c
   src/core/button_hold.c
+  src/core/task_watch.c
+  src/core/safety_policy.c
 )
 target_include_directories(crossing_core PUBLIC
   ${CMAKE_CURRENT_LIST_DIR}/src/core
@@ -38,6 +40,7 @@ add_executable(crossing
   src/rtos/out.c                     # 輸出層（R7.1）
   src/rtos/tasks.c                   # 主要 tasks（T11）
   src/rtos/event_queue.c             # 事件佇列與投遞函式（T11）
+  src/rtos/safety.c                  # SafetyTask 與 watchdog（T12）
   hw_io.c                            # 吳柏霖交付
   sim_link.c                         # 吳柏霖交付
 )
@@ -46,13 +49,14 @@ target_include_directories(crossing PRIVATE
   ${CMAKE_CURRENT_LIST_DIR}
 )
 # 只對本專案的檔案開警告；SDK 與 FreeRTOS 的原始碼不受影響
-set_source_files_properties(src/rtos/main.c src/rtos/out.c src/rtos/tasks.c src/rtos/event_queue.c hw_io.c sim_link.c
+set_source_files_properties(src/rtos/main.c src/rtos/out.c src/rtos/tasks.c src/rtos/event_queue.c src/rtos/safety.c hw_io.c sim_link.c
   PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra")
 target_link_libraries(crossing PRIVATE
   crossing_core
   pico_stdlib
   hardware_pwm                       # hw_io.c：伺服 PWM
   hardware_clocks                    # hw_io.c：clock_get_hz
+  hardware_watchdog                  # safety.c、main.c（T12）
   pico_cyw43_arch_sys_freertos       # 板載 LED 經 CYW43 控制；T13 改為 pico_cyw43_arch_lwip_sys_freertos
   FreeRTOS-Kernel-Heap4
 )
@@ -66,6 +70,14 @@ option(CROSSING_MUTE_BUZZER "開發用：out_buzzer() 一律關閉警鈴" OFF)
 if(CROSSING_MUTE_BUZZER)
   target_compile_definitions(crossing PRIVATE CROSSING_MUTE_BUZZER=1)
   message(WARNING "CROSSING_MUTE_BUZZER=ON：警鈴已靜音，僅供開發；Demo 前請以 -DCROSSING_MUTE_BUZZER=OFF 重新設定")
+endif()
+
+# 測試用：一般開機 15 秒後 CrossingTask 停住，驗證心跳逾時 → watchdog 重新開機 → FAILSAFE（R5.2、R5.3）。
+# 預設關；只在獨立的建置目錄使用：cmake -S firmware -B build-stuck -DPICO_BOARD=pico2_w -DCROSSING_TEST_STUCK_TASK=ON
+option(CROSSING_TEST_STUCK_TASK "測試用：一般開機 15 秒後 CrossingTask 停住" OFF)
+if(CROSSING_TEST_STUCK_TASK)
+  target_compile_definitions(crossing PRIVATE CROSSING_TEST_STUCK_TASK=1)
+  message(WARNING "CROSSING_TEST_STUCK_TASK=ON：開機 15 秒後會故意讓 CrossingTask 停住，僅供 T12 驗證，不可用於 Demo")
 endif()
 
 pico_enable_stdio_usb(crossing 1)    # design.md 第 4 節：USB stdio 開

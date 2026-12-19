@@ -43,6 +43,8 @@ crossing_add_test(test_crossing_fsm)
 crossing_add_test(test_gate_motion)
 crossing_add_test(test_alarm_pattern)
 crossing_add_test(test_button_hold)
+crossing_add_test(test_task_watch)
+crossing_add_test(test_safety_policy)
 
 # sim_link（吳柏霖交付，未修改）：以 stubs/ 的 Pico SDK 替身在電腦上編譯。
 # stubs/ 只加在這個測試的 include 路徑，不影響 core 的純 C 檢查。

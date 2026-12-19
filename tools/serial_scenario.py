@@ -6,8 +6,18 @@ serial_scenario.py — 實機情境測試（T11 起使用）
 並依轉移表檢查 STATE、GATE、LAMP、SIG、EVT。只用 Python 標準函式庫（不需 pyserial）。
 
 用法：
-    python3 tools/serial_scenario.py [情境 ...] [--port /dev/cu.usbmodemXXXX] [--log 檔案] [--quiet]
-    情境：ping demo1 demo2 demo3 demo3b demo3c all（預設 all = 全部）
+    python3 tools/serial_scenario.py [情境 ...] [--port /dev/cu.usbmodemXXXX] [--log 檔案] [--quiet] [--reboot]
+    情境：ping demo1 demo2 demo3 demo3b demo3c demo4 stuck
+          all = ping demo1 demo2 demo3 demo3b demo3c（預設）；demo4、stuck 需另外指定且必須放在最後
+
+    ToF（T12，R5.1）：和模擬器一樣，連線期間每 50 ms 持續送出 TOF（無車時 8190），
+    只在 >>> 顯示數值改變。超過 500 ms 沒有讀值 Pico 就進入 FAILSAFE，只能重新開機解除，
+    因此腳本結束、停止送 TOF 後 Pico 會停在 FAILSAFE；下次執行請加 --reboot。
+    --reboot：開始前執行 picotool reboot -f 重新開機（一般開機，不算 watchdog 重新開機），回到 IDLE。
+      demo4：停止送 TOF → 約 0.5 s 後 EVT,FAULT、FAILSAFE；之後的事件全部忽略（R5.1、R5.4）
+      stuck：需燒錄 build-stuck/crossing.uf2 並加 --reboot。開機 15 秒後 CrossingTask 停住 →
+             LOG,FATAL,heartbeat,crossing → watchdog 重新開機 → FAILSAFE，柵欄維持放下（R5.2、R5.3）；
+             停住時唸「請看柵欄」、重新開機時唸「正在重新開機」，方便觀察柵欄沒有先升起
 
     demo3、demo3b、demo3c 需要人按實體按鈕（T6a：再按一次並按住 2 秒解除）。
     每個動作開始時以 macOS 通知與語音提示（say），長按滿 2 秒時唸「可以放開」；--quiet 關閉提示。
@@ -40,20 +50,79 @@ PROTOCOL_LINE = re.compile(
 )
 
 
+TOF_PERIOD = 0.05   # 與模擬器相同：每 50 ms 一筆
+TOF_NO_CAR = 8190   # 無車時的讀值
+
+
+class LinkLost(Exception):
+    """序列埠中斷（Pico 重新開機或 USB 拔除）。"""
+
+
+def open_port(port):
+    fd = os.open(port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+    tty.setraw(fd)
+    attrs = termios.tcgetattr(fd)
+    attrs[4] = attrs[5] = termios.B115200  # USB CDC 不使用鮑率，設定只為與一般終端機一致
+    termios.tcsetattr(fd, termios.TCSANOW, attrs)
+    termios.tcflush(fd, termios.TCIFLUSH)
+    return fd
+
+
 class Link:
-    """序列埠連線：送出一行、收下所有完整的行（附收到的時間）。"""
+    """序列埠連線：送出一行、收下所有完整的行（附收到的時間），並每 50 ms 持續送出 TOF。"""
 
     def __init__(self, port, log_file=None):
-        self.fd = os.open(port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
-        tty.setraw(self.fd)
-        attrs = termios.tcgetattr(self.fd)
-        attrs[4] = attrs[5] = termios.B115200  # USB CDC 不使用鮑率，設定只為與一般終端機一致
-        termios.tcsetattr(self.fd, termios.TCSANOW, attrs)
-        termios.tcflush(self.fd, termios.TCIFLUSH)
+        self.port = port
+        self.fd = open_port(port)
         self.t0 = time.monotonic()
         self.buf = b""
         self.lines = []  # (t, text)
         self.log = open(log_file, "w", encoding="utf-8") if log_file else None
+        self.tof_mm = None       # None：不送 TOF
+        self.tof_next = 0.0      # 下一筆的時間（monotonic）
+        self.tof_last_sent = None  # 最後一筆送出的時間（now()）
+
+    def set_tof(self, mm):
+        """改變持續送出的 TOF 讀值（None 為停止）；新的值立即送出第一筆。"""
+        if mm == self.tof_mm:
+            return
+        self.tof_mm = mm
+        self._print(f"[{self.now():7.3f}] >>> " + (f"TOF,{mm}（之後每 50 ms 持續送出）" if mm is not None
+                                                  else "（停止送 TOF）"))
+        self.tof_next = time.monotonic()
+        self._tick_tof()
+
+    def _tick_tof(self):
+        if self.tof_mm is None or time.monotonic() < self.tof_next:
+            return
+        try:
+            os.write(self.fd, f"TOF,{self.tof_mm}\n".encode("ascii"))
+        except OSError as e:
+            raise LinkLost(e)
+        self.tof_last_sent = self.now()
+        self.tof_next += TOF_PERIOD
+        if self.tof_next < time.monotonic():  # 落後超過一個週期：從現在重新排
+            self.tof_next = time.monotonic() + TOF_PERIOD
+
+    def reconnect(self, timeout):
+        """序列埠中斷後等它重新出現並開啟；回傳是否成功。"""
+        try:
+            os.close(self.fd)
+        except OSError:
+            pass
+        self.buf = b""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            time.sleep(0.2)
+            if not os.path.exists(self.port):
+                continue
+            try:
+                self.fd = open_port(self.port)
+            except OSError:
+                continue
+            self._print(f"[{self.now():7.3f}] ... 序列埠已重新連線")
+            return True
+        return False
 
     def now(self):
         return time.monotonic() - self.t0
@@ -65,7 +134,10 @@ class Link:
             self.log.flush()
 
     def send(self, line):
-        os.write(self.fd, (line + "\n").encode("ascii"))
+        try:
+            os.write(self.fd, (line + "\n").encode("ascii"))
+        except OSError as e:
+            raise LinkLost(e)
         self._print(f"[{self.now():7.3f}] >>> {line}")
 
     def pump(self, seconds):
@@ -73,16 +145,24 @@ class Link:
         end = time.monotonic() + seconds
         new = []
         while True:
+            self._tick_tof()
             remain = end - time.monotonic()
             if remain <= 0:
                 break
-            r, _, _ = select.select([self.fd], [], [], min(remain, 0.05))
-            if not r:
-                continue
+            wait = min(remain, TOF_PERIOD)
+            if self.tof_mm is not None:
+                wait = min(wait, max(0.0, self.tof_next - time.monotonic()))
             try:
+                r, _, _ = select.select([self.fd], [], [], wait)
+                if not r:
+                    continue
                 chunk = os.read(self.fd, 4096)
             except BlockingIOError:
                 continue
+            except OSError as e:
+                raise LinkLost(e)
+            if not chunk:  # 裝置消失時 read 回傳 0 位元組
+                raise LinkLost("EOF")
             self.buf += chunk
             while b"\n" in self.buf:
                 raw, self.buf = self.buf.split(b"\n", 1)
@@ -94,7 +174,10 @@ class Link:
         return new
 
     def close(self):
-        os.close(self.fd)
+        try:
+            os.close(self.fd)
+        except OSError:
+            pass
         if self.log:
             self.log.close()
 
@@ -191,8 +274,13 @@ def check_all_lines_valid(sc, lines):
 
 def to_idle(sc):
     """確認從 IDLE 開始；不是 IDLE 就中止此情境。"""
+    sc.link.set_tof(TOF_NO_CAR)
     sc.link.pump(0.3)
-    return sc.wait_state("IDLE", 2.5) is not None
+    if sc.wait_state("IDLE", 2.5) is not None:
+        return True
+    if any(l == "STATE,FAILSAFE" for _, l in sc.link.lines[-40:]):
+        sc.link._print("          ⚠️  Pico 停在 FAILSAFE（只能重新開機解除）：請加 --reboot 再執行")
+    return False
 
 
 def pass_train(sc):
@@ -257,22 +345,16 @@ def scenario_demo2(link):
     sc.expect("STATE,MONITOR", 3.8)
     link.pump(0.8)  # 等柵欄放下
     sc.set_mark()
-    for _ in range(3):
-        link.send("TOF,900")
-        link.pump(0.05)
+    send_tof(link, 900)
     link.pump(0.2)
     sc.expect_absent("STATE,EMERGENCY", "淨空讀值不觸發緊急")
     sc.set_mark()
-    for _ in range(3):
-        link.send("TOF,100")
-        link.pump(0.05)
+    send_tof(link, 100)
     sc.expect(r"^EVT,OBSTACLE,\d+$", 0.5, "第 3 筆受困讀值後收到 EVT,OBSTACLE（R3.1）")
     sc.expect("STATE,EMERGENCY", 0.5)
     sc.expect("SIG,R", 0.5)
     sc.set_mark()
-    for _ in range(3):
-        link.send("TOF,900")
-        link.pump(0.05)
+    send_tof(link, 900)
     sc.expect(r"^EVT,CLEAR,\d+$", 0.5, "第 3 筆淨空讀值後收到 EVT,CLEAR（R3.3）")
     sc.expect("STATE,MONITOR", 0.5)
     sc.expect("SIG,G", 0.5)
@@ -284,7 +366,16 @@ def scenario_demo2(link):
 # ---------------------------------------------------------------- 提示（macOS 語音與通知）
 
 NOTIFY = True  # --quiet 關閉
-_VOICE = None  # 第一次提示時查詢一次可用的中文語音
+_VOICE = ""    # 中文語音；連線前由 find_voice() 查詢（查詢會阻塞，不能在送 TOF 期間進行）
+
+
+def find_voice():
+    global _VOICE
+    try:
+        voices = subprocess.run(["say", "-v", "?"], capture_output=True, text=True, timeout=5).stdout
+        _VOICE = next((n for n in ("Meijia", "Tingting", "Sinji") if n in voices), "")
+    except (OSError, subprocess.SubprocessError):
+        _VOICE = ""
 
 
 def notify(text):
@@ -292,13 +383,10 @@ def notify(text):
     if not NOTIFY:
         return
     try:
-        subprocess.run(["osascript", "-e",
-                        f'display notification "{text}" with title "Pico 情境測試" sound name "Glass"'],
-                       capture_output=True, timeout=3)
-        global _VOICE
-        if _VOICE is None:
-            voices = subprocess.run(["say", "-v", "?"], capture_output=True, text=True, timeout=3).stdout
-            _VOICE = next((n for n in ("Meijia", "Tingting", "Sinji") if n in voices), "")
+        # 不等待：阻塞超過 0.5 s 會讓 TOF 中斷而進入 FAILSAFE（R5.1）
+        subprocess.Popen(["osascript", "-e",
+                          f'display notification "{text}" with title "Pico 情境測試" sound name "Glass"'],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         subprocess.Popen(["say"] + (["-v", _VOICE] if _VOICE else []) + [text],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
@@ -430,10 +518,10 @@ def scenario_demo3b(link):
     return sc
 
 
-def send_tof(link, mm, n=3):
-    for _ in range(n):
-        link.send(f"TOF,{mm}")
-        link.pump(0.05)
+def send_tof(link, mm):
+    """改變持續送出的讀值，並等到送出第 3 筆（OBSTACLE_CONFIRM_N）。"""
+    link.set_tof(mm)
+    link.pump(2 * TOF_PERIOD + 0.01)
 
 
 def scenario_demo3c(link):
@@ -463,7 +551,7 @@ def scenario_demo3c(link):
     sc.expect(r"^EVT,CLEAR,\d+$", 0.5, "淨空：收到 EVT,CLEAR")
     link.pump(0.3)
     expect_no_release(sc, "按鈕標記後 EV_CLEAR 不解除（R4.3）")
-    send_tof(link, 100)  # 車又回來：濾波器停在「已判定受困」，EMERGENCY 中的 EV_OBSTACLE 被忽略
+    send_tof(link, 100)  # 車又回來並停著：濾波器判定受困，EMERGENCY 中的 EV_OBSTACLE 被忽略
     link.pump(0.3)
 
     r = wait_press(sc, r[0] + 1, "動作 2：按住按鈕約 3 秒（解除）", "動作 2：收到 EVT,BUTTON",
@@ -474,9 +562,7 @@ def scenario_demo3c(link):
         return sc
     sc.expect("STATE,MONITOR", 0.5, "解除後進入 MONITOR（列車接近中，R4.5）")
     sc.expect("SIG,G", 0.5)
-    link.pump(0.5)
-    sc.set_mark()
-    send_tof(link, 100)
+    # 讀值持續為 100（車仍在）：解除時受困偵測重新計數，第 3 筆再次判定受困
     sc.expect(r"^EVT,OBSTACLE,\d+$", 0.5, "車仍在：受困偵測重新計數，第 3 筆再次收到 EVT,OBSTACLE")
     sc.expect("STATE,EMERGENCY", 0.5)
     sc.expect("SIG,R", 0.5)
@@ -490,8 +576,124 @@ def scenario_demo3c(link):
     return sc
 
 
+# ---------------------------------------------------------------- 故障（T12：R5.1～R5.4）
+
+def scenario_demo4(link):
+    sc = Scenario(link, "demo4 ToF 故障（停止送 TOF）")
+    if not to_idle(sc):
+        return sc
+    begin = len(link.lines)
+    sc.set_mark()
+    link.set_tof(None)
+    t_last = link.tof_last_sent
+    t_fault = sc.expect(r"^EVT,FAULT,\d+$", 1.5, "停止送 TOF 後收到 EVT,FAULT（R5.1）")
+    if t_fault is None:
+        return sc
+    dt = t_fault - t_last
+    sc.check(0.50 <= dt <= 0.70, f"最後一筆 TOF 到 EVT,FAULT {dt:.3f} s（超過 500 ms 才算逾時，SafetyTask 每 100 ms 檢查）")
+    sc.expect("STATE,FAILSAFE", 0.5)
+    sc.expect("SIG,R", 0.5)
+    sc.expect("LAMP,1,0", 0.5, "警示燈立即亮起（左）")
+    sc.expect("LOG,fault,tof_timeout", 0.5)
+    sc.expect("GATE,90", 1.5, "柵欄放下到 90°（R5.4）")
+    check_gate_smooth(sc, link.lines[begin:], 0, 90, "柵欄放下")
+    link.pump(1.2)
+    check_lamp_alternating(sc, link.lines[begin:], "警示燈左右交替")
+
+    sc.set_mark()
+    link.set_tof(TOF_NO_CAR)  # 讀值恢復也不解除
+    for line in ("IR,A,1", "IR,A,0", "IR,E,1", "IR,E,0", "IR,X,1", "IR,X,0"):
+        link.send(line)
+        link.pump(0.1)
+    link.pump(1.5)
+    left = [l for _, l in sc.since_mark() if l.startswith("STATE,") and l != "STATE,FAILSAFE"]
+    sc.check(not left, "TOF 恢復、送出 IR 事件後仍維持 FAILSAFE（R5.4）" + (f"：{left[0]}" if left else ""))
+    gates = set(gate_values(sc.since_mark()))
+    sc.check(gates <= {90}, f"柵欄維持放下（{sorted(gates)}）")
+    sc.expect_absent("SIG,G", "號誌維持紅燈")
+    sc.expect_absent("LAMP,0,0", "警示維持開啟")
+    check_all_lines_valid(sc, link.lines[begin:])
+    return sc
+
+
+def scenario_stuck(link):
+    sc = Scenario(link, "stuck task 卡住 → watchdog 重新開機 → FAILSAFE")
+    if not to_idle(sc):
+        return sc
+    sc.set_mark()
+    t_stuck = sc.expect("LOG,test,stuck,crossing", 20.0, "開機 15 秒後 CrossingTask 停住（LOG,test,stuck,crossing）")
+    if t_stuck is None:
+        link._print("          ⚠️  請確認燒錄的是 build-stuck/crossing.uf2，並加 --reboot")
+        return sc
+    notify("CrossingTask 停住，約 3 秒後重新開機，請看柵欄")
+    sc.expect("LOG,FATAL,heartbeat,crossing", 1.5, "SafetyTask 偵測到 CrossingTask 心跳逾時（R5.2）")
+    t_lost = None
+    try:
+        link.pump(5.0)
+    except LinkLost:
+        t_lost = link.now()
+        notify("正在重新開機")
+    if not sc.check(t_lost is not None, "序列埠中斷（Pico 被 watchdog 重新開機）"):
+        return sc
+    dt = t_lost - t_stuck
+    sc.check(1.0 <= dt <= 3.5, f"停住到重新開機 {dt:.3f} s（心跳逾時 1 s ＋ watchdog 2 s 以內）")
+    if not sc.check(link.reconnect(10.0), "序列埠重新連線"):
+        return sc
+    begin = len(link.lines)
+    sc.set_mark()
+    link.pump(11.0)  # 至少收到一次每 10 秒的 LOG,alive
+    sc.expect("STATE,FAILSAFE", 0.1, "重新開機後狀態為 FAILSAFE（R5.3）")
+    sc.expect("SIG,R", 0.1, "號誌紅燈")
+    gates = gate_values(link.lines[begin:])
+    sc.check(bool(gates) and set(gates) == {90}, f"重新開機後柵欄一直在 90°，沒有先升起（{sorted(set(gates))}）")
+    check_lamp_alternating(sc, link.lines[begin:], "警示燈左右交替")
+    sc.expect(r"^LOG,alive,\d+,boot=watchdog,", 0.1, "LOG 顯示開機原因為 watchdog")
+    sc.expect_absent("LOG,test,stuck", "watchdog 重新開機後不再停住")
+    check_all_lines_valid(sc, link.lines[begin:])
+    return sc
+
+
 SCENARIOS = {"ping": scenario_ping, "demo1": scenario_demo1, "demo2": scenario_demo2,
-             "demo3": scenario_demo3, "demo3b": scenario_demo3b, "demo3c": scenario_demo3c}
+             "demo3": scenario_demo3, "demo3b": scenario_demo3b, "demo3c": scenario_demo3c,
+             "demo4": scenario_demo4, "stuck": scenario_stuck}
+ALL = ["ping", "demo1", "demo2", "demo3", "demo3b", "demo3c"]
+LAST_ONLY = ("demo4", "stuck")  # 結束時 Pico 停在 FAILSAFE，之後的情境無法執行
+
+
+def reboot_pico(port):
+    """picotool reboot -f：一般重新開機（watchdog_enable_caused_reboot() 為 false）。
+
+    以序列埠判斷成功與否：消失後再回來即成功。picotool 在 macOS 上偶爾會在 Pico 已重新開機後
+    仍不結束（12/17 對照實驗：沒有 watchdog 的 T6a 韌體也是 2/10），因此不等它結束，成功後直接中止。"""
+    for attempt in (1, 2):
+        print(f"執行 picotool reboot -f（重新開機回到 IDLE，第 {attempt} 次）…", flush=True)
+        p = subprocess.Popen(["picotool", "reboot", "-f"], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        t0 = time.monotonic()
+        gone = back = None
+        while time.monotonic() - t0 < (gone + 15.0 if gone is not None else 15.0):
+            now = time.monotonic() - t0
+            exists = os.path.exists(port)
+            if gone is None and not exists:
+                gone = now
+            elif gone is not None and exists:
+                back = now
+                break
+            if gone is None and p.poll() is not None and p.returncode != 0:
+                sys.exit(f"picotool reboot 失敗：{p.stdout.read().strip()}")
+            time.sleep(0.02)
+        if p.poll() is None:  # Pico 已重新開機（或逾時）：不再等 picotool
+            p.kill()
+            p.wait()
+        if back is not None:
+            print(f"  已重新開機：序列埠 {gone:.2f} s 消失、{back:.2f} s 回來", flush=True)
+            time.sleep(0.5)  # 讓 macOS 完成序列埠設定
+            return
+        if gone is not None:
+            sys.exit(f"重新開機後 15 秒內 {port} 沒有回來：請拔插 USB 後再執行")
+        print("  序列埠一直沒有消失（Pico 沒有重新開機）", flush=True)
+        time.sleep(1.0)
+    sys.exit("picotool reboot -f 兩次都沒有讓 Pico 重新開機")
 
 
 def main():
@@ -500,32 +702,50 @@ def main():
     ap.add_argument("--port")
     ap.add_argument("--log")
     ap.add_argument("--quiet", action="store_true", help="不跳通知、不唸語音提示")
+    ap.add_argument("--reboot", action="store_true", help="開始前以 picotool reboot -f 重新開機（離開 FAILSAFE）")
     args = ap.parse_args()
     global NOTIFY
     NOTIFY = not args.quiet
 
     names = []
     for n in args.scenarios:
-        names += list(SCENARIOS) if n == "all" else [n]
+        names += ALL if n == "all" else [n]
     for n in names:
         if n not in SCENARIOS:
             ap.error(f"未知的情境：{n}")
+    for n in LAST_ONLY:
+        if n in names and (names.count(n) > 1 or names[-1] != n or (set(LAST_ONLY) - {n}) & set(names)):
+            ap.error(f"{n} 結束時 Pico 停在 FAILSAFE：只能放在最後，且 demo4、stuck 不能一起執行")
 
     port = args.port or next(iter(sorted(glob.glob("/dev/cu.usbmodem*"))), None)
     if not port:
         sys.exit("找不到 /dev/cu.usbmodem*：Pico 是否已接上並執行 crossing.uf2？")
+    spoken = any(n.startswith("demo3") or n == "stuck" for n in names)  # 有語音提示的情境
+    if NOTIFY and spoken:
+        find_voice()  # 會阻塞，必須在開始送 TOF 之前
+    if args.reboot:
+        reboot_pico(port)
 
     link = Link(port, args.log)
     link._print(f"序列埠 {port}；情境：{' '.join(names)}")
-    link.pump(1.5)  # 讀掉開啟前殘留的輸出，並收到一次定期重送
     results = []
     try:
+        link.set_tof(TOF_NO_CAR)
+        link.pump(1.5)  # 讀掉開啟前殘留的輸出，並收到一次定期重送
         for n in names:
             link._print(f"\n===== {n}")
-            results.append(SCENARIOS[n](link))
+            try:
+                results.append(SCENARIOS[n](link))
+            except LinkLost as e:
+                sc = Scenario(link, n)
+                sc.check(False, f"序列埠中斷（{e}）")
+                results.append(sc)
+                break
+    except LinkLost as e:
+        sys.exit(f"序列埠中斷（{e}）")
     finally:
         link.close()
-        if any(n.startswith("demo3") for n in names):
+        if spoken:
             notify("測試結束")
 
     print("\n===== 結果")
@@ -534,7 +754,8 @@ def main():
         print(f"{'✅' if sc.passed() else '❌'} {sc.name}：{len(sc.results) - len(bad)}/{len(sc.results)} 項通過")
         for w in bad:
             print(f"     ❌ {w}")
-    sys.exit(0 if all(sc.passed() for sc in results) else 1)
+    print("（已停止送 TOF：約 0.5 s 後 Pico 會進入 FAILSAFE，下次執行請加 --reboot）")
+    sys.exit(0 if results and all(sc.passed() for sc in results) else 1)
 
 
 if __name__ == "__main__":
