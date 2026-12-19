@@ -105,6 +105,62 @@ def test_tof_fault_enabled_after_a_and_cleared():
     assert ctx.logger.scn() == ["SCN,tof_fault,start", "SCN,tof_fault,end"]
 
 
+class FailsafeCtx(Ctx):
+    """與韌體相同：ToF 靜默後進入 FAILSAFE，柵欄放下、號誌紅燈，之後無法解除（R5.4）。"""
+
+    def __init__(self):
+        super().__init__()
+        self.failsafe = False
+
+    def fake_pico(self):
+        super().fake_pico()
+        if self.faults.tof_silent:
+            self.failsafe = True
+        if self.failsafe:
+            self.pico.state, self.pico.gate, self.pico.sig = "FAILSAFE", 90, "R"
+
+
+def test_tof_fault_ends_after_failsafe_and_train_stopped():
+    """韌體鎖在 FAILSAFE 時列車停在停車線前不會再走：停住 SCN_STOP_HOLD_S 後結束回合（end，不等 180 s 逾時）。"""
+    ctx = FailsafeCtx()
+    r = ScenarioRunner(ctx)
+    r.start(["4"])
+    t_stopped = None
+    for _ in range(int(60 / DT)):
+        ctx.tick(r)
+        if t_stopped is None and ctx.world.train is not None and ctx.world.train.v == 0:
+            t_stopped = ctx.t
+        if not r.busy:
+            break
+    assert not r.busy, "回合沒有結束"
+    assert ctx.logger.scn() == ["SCN,tof_fault,start", "SCN,tof_fault,end"]
+    assert r.completed == 1 and r.aborted == 0
+    assert ctx.max_stop_x <= config.STOP_LINE_X          # 列車停在停車線前
+    assert t_stopped is not None and ctx.t - t_stopped >= config.SCN_STOP_HOLD_S
+    assert ctx.world.train is None and not ctx.faults.tof_silent
+
+
+def test_tof_fault_without_failsafe_keeps_full_duration():
+    """Pico 沒有進入 FAILSAFE（號誌紅燈但狀態不是 FAILSAFE）：列車停住也不提早結束，
+    tof_silent 維持 SCN_TOF_FAULT_S，解除後列車自己通過。"""
+    ctx = Ctx()
+    r = ScenarioRunner(ctx)
+    r.start(["4"])
+    t_on = t_off = None
+    for _ in range(int(200 / DT)):
+        ctx.tick(r)
+        if ctx.faults.tof_silent and t_on is None:
+            t_on = ctx.t
+        if t_on is not None and t_off is None and not ctx.faults.tof_silent:
+            t_off = ctx.t
+            assert ctx.world.train is not None, "列車不應被移除"
+        if not r.busy:
+            break
+    assert ctx.min_v == 0                          # 期間確實停住過
+    assert t_off - t_on >= config.SCN_TOF_FAULT_S - 2 * DT
+    assert ctx.logger.scn() == ["SCN,tof_fault,start", "SCN,tof_fault,end"]
+
+
 def test_tof_fault_manual_clear():
     ctx = Ctx()
     r = ScenarioRunner(ctx)
