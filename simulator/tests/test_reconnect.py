@@ -153,6 +153,9 @@ class StubLink:
         self.sent.append(text)
         return 0
 
+    def publish_tof(self):          # App.step 每幀呼叫（ProcessLink 介面）
+        pass
+
 
 def test_resend_blocked_ir_on_connect():
     from main import App
