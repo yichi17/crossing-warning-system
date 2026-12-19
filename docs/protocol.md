@@ -55,22 +55,51 @@ Pico 端的處理（`sim_link`）：
 
 | Topic | 發送時機 | 內容 |
 | --- | --- | --- |
-| `crossing/event` | 事件發生時 | JSON，見下方 |
-| `crossing/status` | 每 1 秒（心跳） | （待決）欄位尚未定義 |
+| `crossing/event` | 每處理一個事件、狀態機計時轉移、開機後第一次連上 broker | JSON，見下方 |
+| `crossing/status` | 連線期間每 1 秒（R6.2） | JSON，見下方 |
 
-`crossing/event` 範例（計畫書原文）：
+共通規則（T13 定案）：
+
+- 一則訊息一個 JSON 物件，不含空白與換行；QoS 0、不保留（retain = 0）。
+- 每則都有 `type`、`state`、`t_ms` 三個欄位（`mqtt_logger.py` 拆成 CSV 的欄位）。
+- `t_ms`：Pico 開機後的毫秒數（事件為事件產生的時間 `t_us / 1000`，捨去；其他為發布時的時間）。
+- `state`：狀態名稱，與序列埠 `STATE` 相同（`IDLE`、`WARNING`、`MONITOR`、`EMERGENCY`、`CROSSING`、`FAILSAFE`）。
+- 未連上 broker 期間的訊息直接丟棄，不累積、不補送；丟棄數見 `crossing/status` 的 `dropped`。序列埠的 `EVT`／`STATE` 不受影響，仍是完整紀錄。
+
+`crossing/event` 的 `type`：
+
+| `type` | 時機 | `state` | 其他欄位 |
+| --- | --- | --- | --- |
+| 事件名稱（與序列埠 `EVT` 相同，不含 `TOF`） | CrossingTask 每處理一個事件（含被忽略的事件） | 處理該事件後的狀態 | — |
+| `TIMER` | 狀態機計時轉移（WARNING 滿 3 秒 → MONITOR） | 轉移後的狀態 | — |
+| `BOOT` | 開機後第一次連上 broker（斷線重連不再送） | 當時的狀態 | `boot`：`normal`／`watchdog` |
 
 ```json
-{"type": "EMERGENCY", "state": "MONITOR", "t_ms": 123456}
+{"type":"OBSTACLE","state":"EMERGENCY","t_ms":123456}
+{"type":"TIMER","state":"MONITOR","t_ms":7012}
+{"type":"BOOT","state":"FAILSAFE","t_ms":4000,"boot":"watchdog"}
 ```
 
-- `t_ms`：Pico 開機後的毫秒數。
-- （待決）`type` 與 `state` 的意義需確認。提議：`type` = 事件名稱（同 `EVT` 的 name），`state` = 處理該事件後的狀態，例如 `{"type": "OBSTACLE", "state": "EMERGENCY", "t_ms": 123456}`。
+`crossing/status`：
+
+```json
+{"type":"STATUS","state":"MONITOR","gate":90,"signal":"R","alarm":1,"t_ms":12345,"boot":"normal","dropped":0}
+```
+
+| 欄位 | 內容 |
+| --- | --- |
+| `type` | 固定為 `STATUS` |
+| `state` | 目前狀態（開機後尚未送出 `STATE` 前為 `IDLE`） |
+| `gate` | 最後一次輸出的柵欄角度（0 升起～90 放下），與序列埠 `GATE` 相同 |
+| `signal` | 軌道旁號誌：`R`、`G`、`OFF`，與序列埠 `SIG` 相同 |
+| `alarm` | 警示（閃燈與警鈴）是否開啟：`1`／`0` |
+| `boot` | 開機原因：`normal`／`watchdog`（R5.3） |
+| `dropped` | 開機以來沒有發布出去的訊息數（未連線、佇列滿或發送失敗） |
 
 ## 三、待決事項
 
 1. 狀態類訊息的定期重送週期（提議 1 秒）。
-2. `crossing/status` 的欄位；`crossing/event` 中 `type`、`state` 的意義。
+2. ~~`crossing/status` 的欄位；`crossing/event` 中 `type`、`state` 的意義~~（已決定：見第二節，T13）。
 3. 模擬器的「重設」按鈕是否需要能解除 `FAILSAFE`？若需要，新增 `RESET` 訊息。
 4. ~~事件時間戳 `t_us` 是否改為 64 位元~~（已決定：採用吳柏霖的 `events.h`，`t_us` 為 64 位元，`EVT` 的 t_us 以十進位無號整數送出）。
 5. 模擬器的「紅外線故障」情境：韌體目前沒有對應的偵測，需決定韌體的反應。模擬器情境 5 的表現方式為 A 光束永遠不回報遮斷（`ir_stuck(A,0)`），見第四節 4.6。

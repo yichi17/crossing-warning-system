@@ -257,6 +257,40 @@ static void test_init_resets_remembered_values(void)
     TEST_ASSERT_EQUAL_STRING("GATE,0\nLAMP,0,0\nSIG,OFF\n", stub_output());
 }
 
+/* 17. out_snapshot：在一個臨界區內取得最後一次的輸出值，不送出任何訊息（T13） */
+static void test_snapshot_latest_values(void)
+{
+    out_state(ST_EMERGENCY);
+    out_gate(87);
+    out_lamp(true, false);
+    out_signal(HW_SIG_RED);
+    stub_clear_output();
+
+    out_snapshot_t s;
+    memset(&s, 0, sizeof s);
+    ASSERT_ONE_LOCK(out_snapshot(&s));
+    TEST_ASSERT_TRUE(s.state_known);
+    TEST_ASSERT_EQUAL_INT(ST_EMERGENCY, s.state);
+    TEST_ASSERT_EQUAL_UINT8(87, s.gate_deg);
+    TEST_ASSERT_TRUE(s.lamp_left);
+    TEST_ASSERT_FALSE(s.lamp_right);
+    TEST_ASSERT_EQUAL_INT(HW_SIG_RED, s.signal);
+    TEST_ASSERT_EQUAL_STRING("", stub_output());
+}
+
+/* 18. 尚未送過 STATE：state_known 為 false，其餘為 hw_init 後的輸出 */
+static void test_snapshot_after_init(void)
+{
+    out_snapshot_t s;
+    memset(&s, 0xA5, sizeof s);
+    out_snapshot(&s);
+    TEST_ASSERT_FALSE(s.state_known);
+    TEST_ASSERT_EQUAL_UINT8(0, s.gate_deg);
+    TEST_ASSERT_FALSE(s.lamp_left);
+    TEST_ASSERT_FALSE(s.lamp_right);
+    TEST_ASSERT_EQUAL_INT(HW_SIG_OFF, s.signal);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -276,5 +310,7 @@ int main(void)
     RUN_TEST(test_serial_poll_under_lock);
     RUN_TEST(test_before_scheduler_no_lock);
     RUN_TEST(test_init_resets_remembered_values);
+    RUN_TEST(test_snapshot_latest_values);
+    RUN_TEST(test_snapshot_after_init);
     return UNITY_END();
 }

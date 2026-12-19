@@ -20,5 +20,6 @@
 void tasks_start(bool after_watchdog_reset);
 
 uint32_t tasks_obstacle_dropped_count(void); /* ObstacleTask 佇列滿而丟棄的讀值數 */
+bool     tasks_alarm_on(void);               /* 最後一次要求的警示開關（T13：crossing/status） */
 
 #endif /* TASKS_H */

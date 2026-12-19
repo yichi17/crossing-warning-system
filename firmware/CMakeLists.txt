@@ -27,6 +27,8 @@ add_library(crossing_core STATIC
   src/core/button_hold.c
   src/core/task_watch.c
   src/core/safety_policy.c
+  src/core/mqtt_format.c
+  src/core/comm_backoff.c
 )
 target_include_directories(crossing_core PUBLIC
   ${CMAKE_CURRENT_LIST_DIR}/src/core
@@ -41,6 +43,7 @@ add_executable(crossing
   src/rtos/tasks.c                   # 主要 tasks（T11）
   src/rtos/event_queue.c             # 事件佇列與投遞函式（T11）
   src/rtos/safety.c                  # SafetyTask 與 watchdog（T12）
+  src/rtos/comm.c                    # CommTask：Wi-Fi + MQTT（T13）
   hw_io.c                            # 吳柏霖交付
   sim_link.c                         # 吳柏霖交付
 )
@@ -49,7 +52,7 @@ target_include_directories(crossing PRIVATE
   ${CMAKE_CURRENT_LIST_DIR}
 )
 # 只對本專案的檔案開警告；SDK 與 FreeRTOS 的原始碼不受影響
-set_source_files_properties(src/rtos/main.c src/rtos/out.c src/rtos/tasks.c src/rtos/event_queue.c src/rtos/safety.c hw_io.c sim_link.c
+set_source_files_properties(src/rtos/main.c src/rtos/out.c src/rtos/tasks.c src/rtos/event_queue.c src/rtos/safety.c src/rtos/comm.c hw_io.c sim_link.c
   PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra")
 target_link_libraries(crossing PRIVATE
   crossing_core
@@ -57,13 +60,27 @@ target_link_libraries(crossing PRIVATE
   hardware_pwm                       # hw_io.c：伺服 PWM
   hardware_clocks                    # hw_io.c：clock_get_hz
   hardware_watchdog                  # safety.c、main.c（T12）
-  pico_cyw43_arch_sys_freertos       # 板載 LED 經 CYW43 控制；T13 改為 pico_cyw43_arch_lwip_sys_freertos
+  pico_cyw43_arch_lwip_sys_freertos  # 板載 LED、Wi-Fi 與 lwIP（tcpip task 跑在 FreeRTOS 上，T13）
+  pico_lwip_mqtt                     # lwIP MQTT client（T13）
   FreeRTOS-Kernel-Heap4
 )
 
-# pico_cyw43_arch_sys_freertos 不設定 CYW43_LWIP，而 cyw43-driver 未設定時預設為 1（需要 lwIP）；
-# T13 改用 lwip_sys_freertos 時由 SDK 設為 1，屆時移除此行
-target_compile_definitions(crossing PRIVATE CYW43_LWIP=0)
+# R6.3：Wi-Fi 驅動 task 的優先權預設為 tskIDLE_PRIORITY + 4（高於 Gate／Alarm／SafetyTask），
+# 降為 1，與 lwIP tcpip task（lwipopts.h 的 TCPIP_THREAD_PRIO）同為最低
+target_compile_definitions(crossing PRIVATE CYW43_TASK_PRIORITY=1)
+
+# T13：Wi-Fi 帳密與 broker 位址放在不 commit 的 firmware/comm_secrets.h（範本：comm_secrets.example.h）。
+# 檔案不存在時編出不含網路功能的版本（CommTask 停用），平交道功能不變
+# 檢查用：可用 -DCROSSING_COMM_SECRETS=<路徑> 指定其他檔案（例如以範本確認啟用版本能編譯）
+set(CROSSING_COMM_SECRETS ${CMAKE_CURRENT_LIST_DIR}/comm_secrets.h CACHE FILEPATH "CommTask 的 Wi-Fi／broker 設定檔")
+if(EXISTS ${CROSSING_COMM_SECRETS})
+  target_compile_definitions(crossing PRIVATE CROSSING_COMM_ENABLED=1
+    CROSSING_COMM_SECRETS_FILE="${CROSSING_COMM_SECRETS}")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CROSSING_COMM_SECRETS})
+  message(STATUS "CommTask：使用 ${CROSSING_COMM_SECRETS}")
+else()
+  message(WARNING "找不到 firmware/comm_secrets.h：CommTask 停用（不發布 MQTT）。需要 MQTT 時複製 comm_secrets.example.h 並填入帳密")
+endif()
 
 # 開發用：桌上測試時關閉警鈴（cmake -DCROSSING_MUTE_BUZZER=ON）。預設關；Demo 與 T14 量測一律用正式版本
 option(CROSSING_MUTE_BUZZER "開發用：out_buzzer() 一律關閉警鈴" OFF)

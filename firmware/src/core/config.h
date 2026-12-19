@@ -39,4 +39,9 @@
 #define WATCHDOG_TIMEOUT_MS       2000 /* 停止餵 watchdog 後，最晚在此時間內重新開機 */
 #define SAFETY_PERIOD_MS          100  /* SafetyTask 檢查 ToF 逾時與心跳的週期 */
 
+/* R6 MQTT（T13） */
+#define COMM_STATUS_PERIOD_MS 1000  /* crossing/status 發布週期（R6.2） */
+#define COMM_RETRY_MIN_MS     1000  /* Wi-Fi／MQTT 連線失敗後第一次重試的等待時間 */
+#define COMM_RETRY_MAX_MS     30000 /* 重試等待時間每次加倍，最多到此值 */
+
 #endif /* CROSSING_CONFIG_H */
