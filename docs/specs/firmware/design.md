@@ -256,6 +256,23 @@ uint32_t comm_backoff_next(comm_backoff_t *b);   /* 1 s、2 s、4 s…，最多 
   - 12/19 加入：模擬器送 `TOF` 的最大間隔 < 0.5 s（`tof_fault` 回合除外）；列車接近（`TX IR,A,1`）到完全離開（其後的 `TX IR,X,0`）之間柵欄不升起（R2.2）。
   - `--follow`：即時跟著最新的紀錄唸出提示（情境 3：列車過 A 光束時「請按按鈕」、進入 EMERGENCY 時「請按住 2 秒解除」、長按成立時「可以放開」）。
   - macOS 上的模擬器：`/opt/homebrew/bin/python3.12 -m venv simulator/.venv` 後安裝 `simulator/requirements.txt`；字型已加入 macOS 的黑體（12/19 修改）。
+- **模擬器的序列埠連線改在子行程執行**（12/19，修改戴卓彥的 `simulator/`，新增 `simulator/link_proc.py`）：
+  - **問題**：12/19 實機串聯情境 2 時，模擬器送 `TOF` 的間隔多次超過 500 ms（連線後第 2.9 s 停 0.78 s、執行中最大 0.904 s），Pico 依 R5.1 判定 ToF 逾時進入 FAILSAFE，之後每回合都逾時中止（9 分鐘只跑 3 回）。
+  - **診斷**：原本的 `Link` 以執行緒送 `TOF`／`PING`，和 pygame 主迴圈共用 GIL。替主執行緒的呼叫計時後，`TOF` 停頓與 pygame 呼叫精確對上：視窗被啟用（切到最前面、滑鼠點擊）時 `pygame.event.get` 0.27～0.38 s，平常 `draw` 偶爾 0.1～0.17 s；GC 沒有超過 80 ms 的紀錄。啟動時另有 pygame 初始化、建立視窗、載入字型約 0.37 s。假 Pico 對照：不開視窗、視窗在最前面、視窗在背景三種情況的最大間隔分別為 0.367、0.491、0.521 s。
+  - **修改**：
+    - `main.py` 先完成 pygame 初始化、建立視窗、載入字型，再開始連線。
+    - `ProcessLink`（`link_proc.py`）在 spawn 子行程執行原本的 `Link`（TX／RX／重連／寫紀錄），子行程有自己的 GIL；介面與 `Link` 相同，`scenarios.py` 不需修改。主迴圈每幀以 `publish_tof()` 把 ToF（含雜訊與故障注入）寫入共享值，子行程每 50 ms 送出最新值；主迴圈卡住時子行程重送上一個值（core 沒有「連續相同讀值即故障」的判定）。`send()`、SCN 紀錄經佇列交給子行程，紀錄的時間戳在主行程呼叫當下取得；RX 時間戳改在子行程取得，不再被 GIL 延遲。子行程監看主行程，主行程被強制結束時自行結束並釋放序列埠。
+    - 原本的執行緒版保留為 `ThreadedLink`（`main.py --threaded-link`），只供比較。
+    - `demo_check.py` 新增「模擬器送 `TOF` 的最大間隔 < 0.5 s」，並在讀檔後依時間戳排序（子行程寫入的行序可能比時間戳晚幾毫秒）。
+    - 執行環境：macOS 以 `defaults write org.python.python NSAppSleepDisabled -bool YES` 關閉 Python 的 App Nap（還原：`defaults delete org.python.python NSAppSleepDisabled`）。
+  - **量測**：
+    | 情況 | `TOF` 最大間隔 |
+    | --- | --- |
+    | 修改前，實機情境 2 | 0.904 s（Pico 進入 FAILSAFE） |
+    | 修改前，假 Pico，視窗啟用 | 0.407 s |
+    | 修改後，假 Pico，視窗啟用並在主迴圈強制佔住 GIL 1 s | 0.107 s |
+    | 修改後，實機情境 2 十回 | 每回 0.056～0.173 s，10/10 通過 |
+  - **測試**：`simulator/tests/test_link_proc.py`（P1 介面、P2 假 Pico 端對端、P3 `TOF` 取自共享值、P4 主行程佔住 GIL 1 s 時 `TOF` 間隔 < 0.15 s、P4c 對照組：執行緒版 > 0.5 s、P5 紀錄時間戳、P6 停止、P7 主行程被強制結束時子行程自行結束、P8 子行程意外結束時回報、P9 以 pty 測真正的 `SerialTransport`，Windows 跳過）、`tests/test_startup_order.py`。尚未在 Windows 實測（戴卓彥的環境），建議以 `--fake` 跑一次。
 - **量測**：`EVT` 訊息附 `time_us_64()` 時間戳；必要時以 GP26／GP27 翻轉電位供邏輯分析儀量測。
 
 ## 5. 共用介面（12/9 定案）
