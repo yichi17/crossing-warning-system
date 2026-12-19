@@ -11,11 +11,12 @@ SCN,<name>,start 與 SCN,<name>,end|abort 包住。本工具依回合檢查計�
 
   normal           WARNING → MONITOR → CROSSING → IDLE、沒有 EMERGENCY；WARNING → MONITOR 約 3 s（R2.1）；
                    柵欄放下到 90° 後列車才進入（TX IR,E,1）
-  trapped          受困 → EMERGENCY、SIG,R；IR,A,1 → SIG,R 須在 4.37 s 內（protocol.md 4.4）；
+  trapped          受困 → EMERGENCY、SIG,R；IR,A,1 → （之後進入 EMERGENCY 的）SIG,R 須在 4.37 s 內（protocol.md 4.4）；
                    號誌紅燈期間列車沒有進入（停在停車線前）；淨空後 MONITOR、SIG,G，列車通過回到 IDLE
   emergency_button 收到 EVT,BUTTON 後 100 ms 內 EMERGENCY 與 SIG,R；最後回到 IDLE
   tof_fault        最後一筆 TX TOF 到 EVT,FAULT 0.50～0.70 s；之後一直是 FAILSAFE，SIG,R、柵欄到 90°
-  全部情境          回合正常結束（end）、柵欄每步 ≤ 3°、警示燈左右交替、沒有格式錯誤的行（LOG 以外的 DROP）
+  全部情境          回合正常結束（end）、柵欄每步 ≤ 3°、警示燈左右交替、沒有格式錯誤的行（LOG 以外的 DROP）；
+                   tof_fault 以外的回合：模擬器送 TOF 的最大間隔 < 0.5 s（否則 Pico 會因 ToF 逾時進入 FAILSAFE）
 
 --mqtt：每個 RX EVT,<name>,<t_us> 都要有 crossing/event 的 type = name、t_ms = t_us / 1000（R6.1）。
 只用 Python 標準函式庫。結束碼：全部通過為 0，否則為 1。
@@ -37,6 +38,7 @@ RED_DEADLINE_S = 4.37                    # IR,A,1 → 最晚轉紅（protocol.md
 BUTTON_RED_MAX_S = 0.10                  # EVT,BUTTON → SIG,R
 FAULT_MIN_S, FAULT_MAX_S = 0.50, 0.70    # 最後一筆 TOF → EVT,FAULT（TOF_TIMEOUT_MS 500 + 檢查週期 100）
 GATE_STEP_MAX = 3
+TOF_GAP_MAX_S = 0.50                     # 模擬器送 TOF 的最大間隔：超過 TOF_TIMEOUT_MS（500）Pico 就進入 FAILSAFE
 
 
 @dataclass
@@ -55,7 +57,8 @@ def parse_run(lines):
         if len(rec) < 2 or not rec[0].isdigit():
             continue
         out.append((int(rec[0]), rec[1], rec[2] if len(rec) > 2 else ""))
-    return out
+    # 模擬器的 SCN／IR 由主行程經佇列交給連線子行程寫入，行序可能比時間戳晚幾毫秒：依時間排序（穩定）
+    return sorted(out, key=lambda r: r[0])
 
 
 def split_rounds(rows):
@@ -129,6 +132,16 @@ def _common(rnd, res):
     res.append((ok, f"警示燈左右交替（{shown or '沒有亮'}）"))
 
 
+def _tof_gap(rnd, res):
+    tofs = [t for t, _ in _tx(rnd, "TOF,")]
+    if len(tofs) < 2:
+        res.append((False, "模擬器沒有持續送 TOF"))
+        return
+    gap, at = max((b - a, a) for a, b in zip(tofs, tofs[1:]))
+    res.append((gap / 1e6 < TOF_GAP_MAX_S,
+                f"模擬器送 TOF 間隔最大 {gap / 1e6:.3f} s（< {TOF_GAP_MAX_S} s；回合第 {_secs(rnd.rows[0][0], at):.1f} s）"))
+
+
 def _seq_check(res, states, want, what):
     got = [s for _, s in states]
     while got and got[0] == "IDLE":
@@ -156,6 +169,8 @@ def check_round(rnd):
     _common(rnd, res)
     states = _states(rnd)
     a1 = _first(_tx(rnd, "IR,A,1"))
+    if rnd.name != "tof_fault":        # 情境 4 故意停送 TOF
+        _tof_gap(rnd, res)
     if rnd.name == "normal":
         _seq_check(res, states, ["WARNING", "MONITOR", "CROSSING", "IDLE"], "狀態順序")
         _warn_timing(rnd, res, states)
@@ -163,13 +178,15 @@ def check_round(rnd):
         res.append((g90 is not None and e1 is not None and g90[0] < e1[0], "柵欄放下後列車才進入"))
     elif rnd.name == "trapped":
         _seq_check(res, states, ["WARNING", "MONITOR", "EMERGENCY", "MONITOR", "CROSSING", "IDLE"], "狀態順序")
-        red = _first(_rx(rnd, "SIG,R"))
+        # 只看 IR,A,1 之後進入 EMERGENCY 時的 SIG,R（FAILSAFE 時 SIG,R 每秒重送，不能拿來算）
+        em = next((t for t, s in states if s == "EMERGENCY" and a1 and t >= a1[0]), None)
+        red = _first(_rx(rnd, "SIG,R"), em) if em is not None else None
         if a1 and red:
             dt = _secs(a1[0], red[0])
             res.append((dt <= RED_DEADLINE_S, f"IR,A,1 → SIG,R {dt:.3f} s（上限 {RED_DEADLINE_S} s，餘裕 {RED_DEADLINE_S - dt:+.3f} s）"))
             _red_window_entry(rnd, res, red[0])
         else:
-            res.append((False, "沒有收到 IR,A,1 或 SIG,R"))
+            res.append((False, "沒有收到 IR,A,1 之後進入 EMERGENCY 的 SIG,R" if a1 else "沒有收到 IR,A,1"))
     elif rnd.name == "emergency_button":
         btn = _first(_rx(rnd, "EVT,BUTTON,"))
         if btn is None:

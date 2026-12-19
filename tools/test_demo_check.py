@@ -12,9 +12,11 @@ MS = 1000
 class Builder:
     """以毫秒為單位組出模擬器的 run CSV（t_host_us,kind,line）。"""
 
-    def __init__(self):
+    def __init__(self, tof_hole_ms=None):
         self.t = 1_000_000 * MS
         self.rows = ["t_host_us,kind,line"]
+        self.tof_stop = None          # 之後不再自動補 TOF（情境 4 的 tof_silent）
+        self.tof_hole = tof_hole_ms   # (從第一行起算的毫秒, 長度毫秒)：這段期間不補 TOF
 
     def at(self, dt_ms, kind, line):
         self.t += int(dt_ms * MS)
@@ -37,7 +39,18 @@ class Builder:
         return self
 
     def rounds(self):
-        return dc.split_rounds(dc.parse_run(self.rows))
+        """和模擬器一樣每 50 ms 補一筆 TX TOF,8190（到 tof_stop 為止，跳過 tof_hole）。"""
+        body = [(int(r.split(",")[0]), 1, r) for r in self.rows[1:]]
+        t0, end = body[0][0], body[-1][0]
+        stop = end if self.tof_stop is None else min(end, self.tof_stop)
+        fill, t = [], t0
+        while t <= stop:
+            hole = self.tof_hole and t0 + self.tof_hole[0] * MS <= t < t0 + sum(self.tof_hole) * MS
+            if not hole:
+                fill.append((t, 0, f'{t},TX,"TOF,8190"'))
+            t += 50 * MS
+        rows = [self.rows[0]] + [r for _, _, r in sorted(body + fill, key=lambda x: (x[0], x[1]))]
+        return dc.split_rounds(dc.parse_run(rows))
 
 
 def normal(b, warn_ms=3000):
@@ -59,6 +72,13 @@ def failed(results):
 
 
 class TestParse(unittest.TestCase):
+    def test_rows_sorted_by_time(self):
+        """模擬器的 SCN 由主行程經佇列交給子行程寫入，行序可能比時間戳晚幾毫秒。"""
+        rows = dc.parse_run(["t_host_us,kind,line", '2000,RX,"STATE,IDLE"', '1000,SCN,"SCN,normal,start"',
+                             '1500,TX,"IR,A,1"'])
+        self.assertEqual([t for t, _, _ in rows], [1000, 1500, 2000])
+        self.assertEqual(dc.split_rounds(rows)[0].rows[0][1], "TX")
+
     def test_parse_and_split(self):
         b = Builder().scn(0, "SCN,normal,start").tx(10, "TOF,8190").scn(10, "SCN,normal,end")
         b.scn(10, "SCN,trapped,start").rx(10, "STATE,IDLE")
@@ -151,6 +171,28 @@ def trapped(b, red_at_ms=4250, enter_while_red=False):
     return b
 
 
+class TestTofGap(unittest.TestCase):
+    def test_normal_gap_under_limit_ok(self):
+        res = dc.check_round(normal(Builder(tof_hole_ms=(2000, 400))).rounds()[0])   # 間隔 0.45 s
+        self.assertTrue(ok_all(res), failed(res))
+
+    def test_gap_over_limit_fails(self):
+        res = dc.check_round(normal(Builder(tof_hole_ms=(2000, 500))).rounds()[0])   # 間隔 0.55 s
+        self.assertIn("TOF 間隔", " ".join(failed(res)))
+
+    def test_no_tof_fails(self):
+        b = normal(Builder())
+        b.tof_stop = 0
+        self.assertIn("TOF", " ".join(failed(dc.check_round(b.rounds()[0]))))
+
+    def test_tof_fault_silence_not_counted(self):
+        b = tof_fault(Builder())
+        end = b.rows.pop()                                  # 靜默 30 s 後恢復送 TOF（Pico 沒有鎖在 FAILSAFE 時）
+        b.tx(1000, "TOF,8190").tx(50, "TOF,8190").rows.append(end.replace(end.split(",")[0], str(b.t + 50 * MS)))
+        res = dc.check_round(b.rounds()[0])
+        self.assertFalse([w for w in failed(res) if "TOF 間隔" in w], res)
+
+
 class TestTrapped(unittest.TestCase):
     def test_pass_and_reports_red_time(self):
         res = dc.check_round(trapped(Builder()).rounds()[0])
@@ -160,6 +202,22 @@ class TestTrapped(unittest.TestCase):
     def test_train_entered_while_red_fails(self):
         res = dc.check_round(trapped(Builder(), enter_while_red=True).rounds()[0])
         self.assertIn("停在停車線前", " ".join(failed(res)))
+
+    def test_red_before_approach_not_used(self):
+        """Pico 已在 FAILSAFE（IR,A,1 之前就一直重送 SIG,R）：不可拿來算轉紅時間，紅燈期間的檢查也不可空洞地通過。"""
+        b = Builder().scn(0, "SCN,trapped,start").rx(100, "STATE,FAILSAFE").rx(0, "SIG,R").rx(0, "GATE,90")
+        b.tx(500, "TOF,110").tx(4000, "IR,A,1").rx(1000, "STATE,FAILSAFE").rx(0, "SIG,R")
+        b.scn(2000, "SCN,trapped,abort")
+        res = dc.check_round(b.rounds()[0])
+        self.assertIn("IR,A,1 之後", " ".join(failed(res)))
+        self.assertFalse([w for ok, w in res if ok and ("SIG,R" in w or "停在停車線前" in w)], res)
+
+    def test_emergency_before_approach_not_used(self):
+        """IR,A,1 之前就是 EMERGENCY：之後沒有再進入 EMERGENCY 時不可算出轉紅時間。"""
+        b = Builder().scn(0, "SCN,trapped,start").rx(100, "STATE,EMERGENCY").rx(0, "SIG,R")
+        b.tx(4000, "IR,A,1").rx(1000, "SIG,R").scn(2000, "SCN,trapped,abort")
+        res = dc.check_round(b.rounds()[0])
+        self.assertIn("IR,A,1 之後", " ".join(failed(res)))
 
     def test_red_too_late_fails(self):
         res = dc.check_round(trapped(Builder(), red_at_ms=4500).rounds()[0])
@@ -194,6 +252,7 @@ class TestButton(unittest.TestCase):
 def tof_fault(b, gap_ms=560):
     b.scn(0, "SCN,tof_fault,start").tx(4000, "IR,A,1").rx(5, "STATE,WARNING").lamps(1)
     b.tx(10, "TOF,8190")
+    b.tof_stop = b.t
     b.rx(gap_ms, "EVT,FAULT,100600000").rx(0, "STATE,FAILSAFE").rx(0, "SIG,R").lamps(2).gate(20, 0, 90)
     b.lamps(6).scn(3000, "SCN,tof_fault,end")
     return b
