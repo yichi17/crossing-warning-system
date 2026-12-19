@@ -251,6 +251,10 @@ uint32_t comm_backoff_next(comm_backoff_t *b);   /* 1 s、2 s、4 s…，最多 
   - **T12 起**：和模擬器一樣每 50 ms 持續送出 `TOF`（無車 8190），受困情境改為切換數值；腳本結束停止送出後 Pico 會進入 FAILSAFE，因此新增 `--reboot`（開始前 `picotool reboot -f`）。新增 `demo4`（停止送 `TOF` → FAILSAFE，之後的事件全部忽略）與 `stuck`（搭配 `build-stuck/`：task 卡住 → 重新開機 → FAILSAFE，柵欄維持放下），兩者結束時停在 FAILSAFE，只能放在最後。語音與通知提示改為不等待，避免中斷 `TOF`。
   - **已知問題：`picotool reboot -f` 偶爾不結束**（12/17～12/18 實機調查）：在 macOS 上約 2/10 的機率，Pico 已重新開機（序列埠約 0.15 s 消失、0.9 s 回來），picotool 卻不結束。沒有 watchdog 的 T6a 韌體對照 10 次同樣 2/10，Pico 每次都有重新開機，因此判定與韌體無關，屬 picotool／macOS 的 USB 層問題，不再追查。`--reboot` 因此不等 picotool 結束，改以「序列埠消失再回來」判斷成功，成功後中止 picotool；序列埠 15 秒內沒有回來才算失敗並提示拔插 USB。另外曾有一次插在另一個 USB 孔（bus 0）時，重新開機後 USB 沒有被重新辨識（程式仍在執行），拔插後改用 bus 1 未再發生。
   - **T13 起**：`--net-off`（等 MQTT 連上 → 語音提示關熱點 → 等 `LOG,comm,wifi_down`／`mqtt_down` → 斷網中執行情境 → 提示打開熱點並停在個人熱點設定畫面 → 等 `LOG,comm,up`）與 `--net-boot-off`（提示關熱點、等筆電 en0 沒有 IP → `--reboot` → 確認 `wifi_fail` → 執行情境 → 同樣提示打開熱點並等重連）；兩者最後都檢查全程沒有 `LOG,FATAL`、`boot=watchdog`，且 `event_dropped=0`（R6.3）。
+- **全系統串聯 `tools/demo_check.py`**（12/19）：模擬器（`simulator/`）開著序列埠時無法再用 `serial_scenario.py`，改讀模擬器每行即時寫入的 `simulator/logs/run_*.csv`（`t_host_us,kind,line`，回合以 `SCN,<name>,start/end/abort` 包住）。只用標準函式庫，測試為 `tools/test_demo_check.py`（`python3 -m unittest tools/test_demo_check.py`）。
+  - 檢查模式：依回合檢查計畫書第七節 4 個情境——正常通過（狀態順序、WARNING → MONITOR 2.9～3.2 s、柵欄放下後列車才進入）、受困（`IR,A,1` → `SIG,R` ≤ 4.37 s，紅燈期間沒有 `TX IR,E,1`）、緊急按鈕（`EVT,BUTTON` 後 100 ms 內 `SIG,R`）、ToF 故障（最後一筆 `TOF` → `EVT,FAULT` 0.50～0.70 s、之後一直 FAILSAFE）；共通檢查回合正常結束、柵欄每步 ≤ 3°、警示燈交替、沒有 `LOG` 以外的 `DROP`。`--mqtt` 另外對照 `mqtt_logger.py` 的 CSV，每個 `EVT` 都要有相同 `type` 與 `t_ms` 的 `crossing/event`。
+  - `--follow`：即時跟著最新的紀錄唸出提示（情境 3：列車過 A 光束時「請按按鈕」、進入 EMERGENCY 時「請按住 2 秒解除」、長按成立時「可以放開」）。
+  - macOS 上的模擬器：`/opt/homebrew/bin/python3.12 -m venv simulator/.venv` 後安裝 `simulator/requirements.txt`；字型已加入 macOS 的黑體（12/19 修改）。
 - **量測**：`EVT` 訊息附 `time_us_64()` 時間戳；必要時以 GP26／GP27 翻轉電位供邏輯分析儀量測。
 
 ## 5. 共用介面（12/9 定案）
