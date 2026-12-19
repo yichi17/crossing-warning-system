@@ -297,6 +297,7 @@ class TestGateHeldUntilExit(unittest.TestCase):
     def test_tof_fault_gate_only_lowers_ok(self):
         res = dc.check_round(tof_fault(Builder()).rounds()[0])
         self.assertFalse([w for w in failed(res) if "完全離開" in w], res)
+        self.assertIn("列車離開前柵欄沒有升起", [w for ok, w in res if ok], res)
 
 
 class TestTofFault(unittest.TestCase):
@@ -348,6 +349,40 @@ class TestPrompt(unittest.TestCase):
         self.assertIsNone(dc.prompt_for("normal", "TX", "IR,A,1"))
         self.assertIsNone(dc.prompt_for("emergency_button", "TX", "TOF,8190"))
         self.assertIsNone(dc.prompt_for("emergency_button", "RX", "STATE,EMERGENCY,x"))
+
+
+class TestPrompter(unittest.TestCase):
+    """--follow：Pico 每秒重送 STATE，只在狀態改變時提示（12/19 情境 3「請按住 2 秒解除」唸了 9 次）。"""
+
+    @staticmethod
+    def run_lines(lines):
+        p = dc.Prompter()
+        return [m for m in (p.feed(k, l) for k, l in lines) if m]
+
+    def test_resent_emergency_prompts_once(self):
+        msgs = self.run_lines([("SCN", "SCN,emergency_button,start"), ("RX", "STATE,IDLE"),
+                               ("TX", "IR,A,1"), ("RX", "STATE,WARNING"), ("RX", "STATE,MONITOR"),
+                               ("RX", "STATE,EMERGENCY"), ("RX", "SIG,R"), ("RX", "LAMP,1,0"),   # 實際的重送夾著其他行
+                               ("RX", "STATE,EMERGENCY"), ("RX", "SIG,R"), ("RX", "LAMP,0,1"), ("RX", "STATE,EMERGENCY"),
+                               ("RX", "EVT,BUTTON_LONG,123"), ("RX", "STATE,MONITOR"), ("RX", "STATE,MONITOR")])
+        self.assertEqual(len(msgs), 4, msgs)
+        self.assertIn("2 秒", msgs[2])
+        self.assertIn("放開", msgs[3])
+
+    def test_reentering_emergency_prompts_again(self):
+        msgs = self.run_lines([("SCN", "SCN,emergency_button,start"), ("RX", "STATE,EMERGENCY"),
+                               ("RX", "STATE,MONITOR"), ("RX", "STATE,MONITOR"), ("RX", "STATE,EMERGENCY")])
+        self.assertEqual(sum("2 秒" in m for m in msgs), 2, msgs)
+
+    def test_resent_failsafe_prompts_once(self):
+        msgs = self.run_lines([("SCN", "SCN,tof_fault,start")] + [("RX", "STATE,FAILSAFE")] * 5)
+        self.assertEqual(sum("FAILSAFE" in m for m in msgs), 1, msgs)
+
+    def test_new_round_resets(self):
+        msgs = self.run_lines([("SCN", "SCN,emergency_button,start"), ("RX", "STATE,EMERGENCY"),
+                               ("SCN", "SCN,emergency_button,end"), ("RX", "STATE,EMERGENCY"),
+                               ("SCN", "SCN,emergency_button,start"), ("RX", "STATE,EMERGENCY")])
+        self.assertEqual(sum("2 秒" in m for m in msgs), 2, msgs)
 
 
 if __name__ == "__main__":

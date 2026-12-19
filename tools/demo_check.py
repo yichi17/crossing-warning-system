@@ -172,6 +172,7 @@ def _gate_held_until_exit(rnd, res):
         return
     x0 = _first(_tx(rnd, "IR,X,0"), a1[0])
     end = x0[0] if x0 else float("inf")
+    gs = [(t, int(l.split(",")[1])) for t, l in _rx(rnd, "GATE,") if t >= a1[0]]
     prev, raised = None, None
     for t, l in _rx(rnd, "GATE,"):
         g = int(l.split(",")[1])
@@ -182,7 +183,8 @@ def _gate_held_until_exit(rnd, res):
     start = rnd.rows[0][0]
     x0_txt = f"IR,X,0 +{_secs(start, x0[0]):.2f} s" if x0 else "沒有 IR,X,0"
     if raised is None:
-        res.append((True, f"柵欄在列車完全離開（IR,X,0）後才升起（{x0_txt}）"))
+        ever = any(g < p for (_, p), (_, g) in zip(gs, gs[1:]))
+        res.append((True, f"柵欄在列車完全離開（IR,X,0）後才升起（{x0_txt}）" if ever else "列車離開前柵欄沒有升起"))
     else:
         res.append((False, f"柵欄在列車完全離開前升起（升起 +{_secs(start, raised):.2f} s，{x0_txt}）"))
 
@@ -274,6 +276,27 @@ def prompt_for(scn, kind, line):
     return PROMPTS.get((scn, kind, line))
 
 
+class Prompter:
+    """--follow 的提示狀態：記住目前的回合與上一個 STATE。
+    Pico 每秒重送 STATE，只在狀態改變時提示；新回合開始時重設。"""
+
+    def __init__(self):
+        self.scn = None
+        self.last_state = None
+
+    def feed(self, kind, line):
+        if kind == "RX" and line.startswith("STATE,"):
+            if line == self.last_state:
+                return None                 # 重送的相同狀態
+            self.last_state = line
+        msg = prompt_for(self.scn, kind, line)
+        if kind == "SCN":
+            _, name, how = (line.split(",") + ["", ""])[:3]
+            self.scn = name if how == "start" else None
+            self.last_state = None
+        return msg
+
+
 def say(text, quiet):
     print(f"🔔 {text}", flush=True)
     if quiet:
@@ -295,7 +318,7 @@ def follow(quiet):
         if path is None:
             time.sleep(0.2)
     print(f"跟著 {path}", flush=True)
-    scn = None
+    prompter = Prompter()
     with open(path, newline="", encoding="ascii", errors="replace") as f:
         while True:
             line = f.readline()
@@ -303,10 +326,7 @@ def follow(quiet):
                 time.sleep(0.05)
                 continue
             for t, kind, text in parse_run([line]):
-                msg = prompt_for(scn, kind, text)
-                if kind == "SCN":
-                    _, name, how = (text.split(",") + ["", ""])[:3]
-                    scn = name if how == "start" else None
+                msg = prompter.feed(kind, text)
                 if msg:
                     say(msg, quiet)
 
