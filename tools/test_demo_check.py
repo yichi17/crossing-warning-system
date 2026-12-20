@@ -235,6 +235,122 @@ class TestTrapped(unittest.TestCase):
         self.assertIn("4.37", " ".join(failed(res)))
 
 
+def manual(b, red_ms=3200, place=True, flaps=0, enter_red=False, name="trapped_manual"):
+    """手動受困（12/20）：red_ms 為 IR,A,1 → SIG,R；flaps 為之後受困判定反覆切換的次數（每次 CLEAR→G、OBSTACLE→R）；
+    enter_red 為列車在（最後一段）紅燈時進入。"""
+    b.scn(0, f"SCN,{name},start").tx(4000, "IR,A,1").rx(5, "EVT,IR_APPROACH,100000000").rx(0, "STATE,WARNING")
+    b.rx(0, "LAMP,1,0").lamps(5).rx(500, "STATE,MONITOR")      # A + 3005 ms
+    if place:
+        b.tx(red_ms - 3005 - 150, "TOF,110").rx(150, "EVT,OBSTACLE,103200000").rx(0, "STATE,EMERGENCY").rx(0, "SIG,R")
+    b.gate(20, 0, 90)
+    for i in range(flaps):
+        b.tx(1000, "TOF,505").rx(150, f"EVT,CLEAR,10{i}500000").rx(0, "STATE,MONITOR").rx(0, "SIG,G")
+        b.tx(100, "TOF,495").rx(150, f"EVT,OBSTACLE,10{i}800000").rx(0, "STATE,EMERGENCY").rx(0, "SIG,R")
+    if place and not enter_red:
+        b.tx(3000, "TOF,560").rx(150, "EVT,CLEAR,109000000").rx(0, "STATE,MONITOR").rx(0, "SIG,G")
+    b.rx(500, "SIG,R" if place and enter_red else "SIG,G")   # 每秒重送
+    b.tx(1000, "IR,E,1").rx(5, "EVT,IR_ENTRY,110000000").rx(0, "STATE,CROSSING")
+    b.tx(400, "IR,X,1").tx(2400, "IR,X,0").rx(5, "EVT,IR_EXIT,112000000").rx(0, "STATE,IDLE").rx(0, "SIG,G")
+    b.rx(0, "LAMP,0,0").gate(20, 90, 0).scn(2000, f"SCN,{name},end")
+    return b
+
+
+def texts(res):
+    return " ".join(w for _, w in res)
+
+
+class TestTrappedManual(unittest.TestCase):
+    """12/20：trapped_manual 回合原本只有共通檢查。"""
+
+    def check(self, **kw):
+        return dc.check_round(manual(Builder(), **kw).rounds()[0])
+
+    def test_in_time_pass(self):
+        res = self.check()
+        self.assertTrue(ok_all(res), failed(res))
+        self.assertIn("IR,A,1 → SIG,R 3.200 s", texts(res))
+        self.assertIn("EVT,OBSTACLE 1 次", texts(res))
+        self.assertIn("偵測到受困", texts(res))
+        self.assertIn("停在停車線前", texts(res))
+        self.assertIn("狀態順序：WARNING → MONITOR → EMERGENCY → MONITOR → CROSSING → IDLE", texts(res))
+
+    def test_late_placement_not_failed(self):
+        """12/20 實機第一次重跑：+4.70 s 才轉紅，列車已停不下，依 R3.6 紅燈時進入。"""
+        res = self.check(red_ms=4700, enter_red=True)
+        self.assertTrue(ok_all(res), failed(res))
+        self.assertIn("IR,A,1 → SIG,R 4.700 s", texts(res))
+        self.assertIn("放車太晚", texts(res))
+        self.assertIn("R3.6", texts(res))
+        self.assertIn("狀態順序：WARNING → MONITOR → EMERGENCY → CROSSING → IDLE", texts(res))
+
+    def test_no_car_fails(self):
+        res = self.check(place=False)
+        self.assertIn("沒有偵測到受困", " ".join(failed(res)))
+
+    def test_flapping_fails(self):
+        """12/20 C 階段：受困判定反覆切換 3 次，列車在第 3 段紅燈時進入。"""
+        res = self.check(red_ms=3150, flaps=2, enter_red=True)
+        f = " ".join(failed(res))
+        self.assertIn("反覆切換", f)
+        self.assertIn("EVT,OBSTACLE 3 次", f)
+        self.assertIn("第 3 段紅燈", f)
+        self.assertIn("狀態順序", f)
+
+    def test_in_time_but_entered_while_red_fails(self):
+        res = self.check(red_ms=3200, enter_red=True)
+        self.assertIn("停在停車線前", " ".join(failed(res)))
+        self.assertIn("第 1 段紅燈", " ".join(failed(res)))
+
+    def test_late_placement_with_second_red_entry_fails(self):
+        """太晚放車只放寬第 1 段紅燈；之後的紅燈期間進入仍判失敗。"""
+        res = self.check(red_ms=4700, flaps=1, enter_red=True)
+        self.assertIn("第 2 段紅燈", " ".join(failed(res)))
+
+
+class TestTrappedFlapping(unittest.TestCase):
+    def test_auto_trapped_flapping_fails(self):
+        res = dc.check_round(manual(Builder(), red_ms=4200, flaps=1, name="trapped").rounds()[0])
+        self.assertIn("EVT,OBSTACLE 2 次", " ".join(failed(res)))
+
+    def test_auto_trapped_reports_single_obstacle(self):
+        res = dc.check_round(trapped(Builder()).rounds()[0])
+        self.assertIn("EVT,OBSTACLE 1 次", " ".join(w for ok, w in res if ok))
+
+
+class TestRedWindows(unittest.TestCase):
+    def rnd(self, *lines):
+        b = Builder().scn(0, "SCN,trapped,start")
+        for kind, line in lines:
+            b.at(100, kind, line)
+        return b.scn(100, "SCN,trapped,end").rounds()[0]
+
+    def test_windows_ignore_resend_and_end_on_green_or_off(self):
+        r = self.rnd(("RX", "SIG,R"), ("RX", "SIG,R"), ("RX", "SIG,G"), ("RX", "SIG,R"), ("RX", "SIG,OFF"),
+                     ("RX", "SIG,R"))
+        w = dc._red_windows(r, r.rows[0][0])
+        self.assertEqual(len(w), 3)
+        self.assertEqual(w[-1][1], float("inf"))
+
+    def test_windows_after_start_only(self):
+        r = self.rnd(("RX", "SIG,R"), ("RX", "SIG,G"), ("TX", "IR,A,1"), ("RX", "SIG,R"))
+        a1 = [t for t, k, l in r.rows if l == "IR,A,1"][0]
+        self.assertEqual(len(dc._red_windows(r, a1)), 1)
+
+    def test_entry_in_second_window_fails(self):
+        """12/20 前只檢查第一段紅燈：第二段紅燈期間進入會漏掉。"""
+        r = self.rnd(("RX", "SIG,R"), ("RX", "SIG,G"), ("RX", "SIG,R"), ("TX", "IR,E,1"), ("RX", "SIG,G"))
+        res = []
+        dc._red_window_entry(r, res, r.rows[0][0])
+        self.assertFalse(res[0][0])
+        self.assertIn("第 2 段紅燈", res[0][1])
+
+    def test_entry_on_green_ok(self):
+        r = self.rnd(("RX", "SIG,R"), ("RX", "SIG,G"), ("TX", "IR,E,1"), ("RX", "SIG,R"))
+        res = []
+        dc._red_window_entry(r, res, r.rows[0][0])
+        self.assertTrue(res[0][0], res)
+
+
 def button(b, press_after_a_ms=2000, sig_delay_ms=1):
     b.scn(0, "SCN,emergency_button,start").tx(4000, "IR,A,1").rx(5, "STATE,WARNING").lamps(4)
     b.rx(press_after_a_ms - 1005, "EVT,BUTTON,102000000").rx(0, "STATE,EMERGENCY").rx(sig_delay_ms, "SIG,R")

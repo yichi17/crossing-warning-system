@@ -157,12 +157,45 @@ def _warn_timing(rnd, res, states):
     res.append((ok, f"WARNING → MONITOR {_secs(w, m):.3f} s" if ok or (w and m) else "WARNING → MONITOR 沒有發生"))
 
 
-def _red_window_entry(rnd, res, red_t):
-    """SIG,R 之後到下一個 SIG,G 之間列車沒有進入（TX IR,E,1）。"""
-    green = _first(_rx(rnd, "SIG,G"), red_t)
-    end = green[0] if green else float("inf")
-    entered = [t for t, l in _tx(rnd, "IR,E,1") if red_t <= t < end]
-    res.append((not entered, "號誌紅燈期間列車沒有進入，停在停車線前" + ("" if not entered else "（列車在紅燈時進入）")))
+def _red_windows(rnd, start):
+    """start 之後的每一段紅燈：[(開始, 結束)]。由 SIG,R 開始，到下一個 SIG,G 或 SIG,OFF 結束（沒有則到回合結束）；
+    每秒重送的 SIG,R 不切出新的一段。"""
+    out, cur = [], None
+    for t, l in _rx(rnd, "SIG,"):
+        if t < start:
+            continue
+        if l == "SIG,R" and cur is None:
+            cur = t
+        elif l in ("SIG,G", "SIG,OFF") and cur is not None:
+            out.append((cur, t))
+            cur = None
+    if cur is not None:
+        out.append((cur, float("inf")))
+    return out
+
+
+def _red_window_entry(rnd, res, start, allow_first=False):
+    """start 之後每一段紅燈期間列車都沒有進入（TX IR,E,1）。12/20 前只檢查第一段。
+    allow_first：放車太晚、列車已停不下時，第一段紅燈中進入不算失敗（R3.6：號誌維持紅燈直到列車離開）。"""
+    wins = _red_windows(rnd, start)
+    entries = [(i, t) for i, (a, b) in enumerate(wins) for t, _ in _tx(rnd, "IR,E,1") if a <= t < b]
+    bad = [(i, t) for i, t in entries if not (allow_first and i == 0)]
+    if bad:
+        res.append((False, f"號誌紅燈期間列車進入，沒有停在停車線前（第 {bad[0][0] + 1} 段紅燈，共 {len(wins)} 段）"))
+    elif entries:
+        res.append((True, "列車在第 1 段紅燈進入：放車太晚、已來不及停，依 R3.6 號誌維持紅燈直到列車離開"))
+    else:
+        res.append((True, "號誌紅燈期間列車沒有進入，停在停車線前" + (f"（共 {len(wins)} 段紅燈）" if len(wins) > 1 else "")))
+
+
+def _obstacle_checks(rnd, res, a1, need_detect):
+    """受困判定沒有反覆切換（EVT,OBSTACLE 最多 1 次；12/20 C 階段手動受困時 3 次）；need_detect 時至少 1 次。"""
+    obs = [t for t, _ in _rx(rnd, "EVT,OBSTACLE,")]
+    when = "、".join(f"{_secs(a1, t):+.2f}" for t in obs) if a1 else ""
+    res.append((len(obs) <= 1, f"受困判定沒有反覆切換（EVT,OBSTACLE {len(obs)} 次"
+                + (f"：IR,A,1 後 {when} s）" if len(obs) > 1 and when else "）")))
+    if need_detect:
+        res.append((bool(obs), "偵測到受困（EVT,OBSTACLE）" if obs else "沒有偵測到受困（玩具車沒有放進平交道？）"))
 
 
 def _gate_held_until_exit(rnd, res):
@@ -204,6 +237,7 @@ def check_round(rnd):
         res.append((g90 is not None and e1 is not None and g90[0] < e1[0], "柵欄放下後列車才進入"))
     elif rnd.name == "trapped":
         _seq_check(res, states, ["WARNING", "MONITOR", "EMERGENCY", "MONITOR", "CROSSING", "IDLE"], "狀態順序")
+        _obstacle_checks(rnd, res, a1[0] if a1 else None, need_detect=False)
         # 只看 IR,A,1 之後進入 EMERGENCY 時的 SIG,R（FAILSAFE 時 SIG,R 每秒重送，不能拿來算）
         em = next((t for t, s in states if s == "EMERGENCY" and a1 and t >= a1[0]), None)
         red = _first(_rx(rnd, "SIG,R"), em) if em is not None else None
@@ -213,6 +247,22 @@ def check_round(rnd):
             _red_window_entry(rnd, res, red[0])
         else:
             res.append((False, "沒有收到 IR,A,1 之後進入 EMERGENCY 的 SIG,R" if a1 else "沒有收到 IR,A,1"))
+    elif rnd.name == "trapped_manual":
+        # 放車時間由操作的人決定：IR,A,1 → SIG,R 超過上限只顯示，不判失敗；此時第一段紅燈中進入屬 R3.6
+        _obstacle_checks(rnd, res, a1[0] if a1 else None, need_detect=True)
+        em = next((t for t, s in states if s == "EMERGENCY" and a1 and t >= a1[0]), None)
+        red = _first(_rx(rnd, "SIG,R"), em) if em is not None else None
+        late = False
+        if a1 and red:
+            dt = _secs(a1[0], red[0])
+            late = dt > RED_DEADLINE_S
+            res.append((True, f"IR,A,1 → SIG,R {dt:.3f} s（" + (
+                f"超過 {RED_DEADLINE_S} s：放車太晚，列車已來不及在停車線前停下）" if late else
+                f"上限 {RED_DEADLINE_S} s，餘裕 {RED_DEADLINE_S - dt:+.3f} s）")))
+            _red_window_entry(rnd, res, red[0], allow_first=late)
+        want = ["WARNING", "MONITOR", "EMERGENCY", "CROSSING", "IDLE"] if late else \
+            ["WARNING", "MONITOR", "EMERGENCY", "MONITOR", "CROSSING", "IDLE"]
+        _seq_check(res, states, want, "狀態順序")
     elif rnd.name == "emergency_button":
         btn = _first(_rx(rnd, "EVT,BUTTON,"))
         if btn is None:
