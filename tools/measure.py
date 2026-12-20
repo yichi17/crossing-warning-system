@@ -8,7 +8,7 @@ measure.py — T14 量測：從模擬器的 simulator/logs/run_*.csv 計算三�
 時間一律用電腦端的時間戳（t_host_us：TX 為送出時、RX 為收到時；同一個時鐘）。量到的延遲包含 Pico 的處理時間
 與 USB 傳輸；USB 來回（PING → PONG）12/20 實測中位數約 1.9 ms，摘要一併列出。只計正常結束（end）的回合。
 
-    warning_start       警示啟動延遲：送出 IR,A,1 → 收到第一個 LAMP,1,0（R1.1）
+    warning_start       警示啟動延遲：送出 IR,A,1 → 收到第一個 LAMP,1,0（R1.1）；只算送出時狀態為 IDLE 的回合
     obstacle_reaction   受困偵測反應時間：MONITOR 後、觸發 EVT,OBSTACLE 的那段連續低讀值（< OBSTACLE_THRESHOLD_MM）
                         的第 1 筆送出 → 收到 SIG,R（含連續 OBSTACLE_CONFIRM_N 筆的確認時間，R3.1）
     obstacle_processing 同上，但從第 N 筆（確認的那一筆）送出 → 收到 SIG,R
@@ -38,8 +38,13 @@ def _first_after(items, t):
 
 
 def warning_latency(rnd):
+    """只在送出 IR,A,1 時狀態為 IDLE（或尚未收到狀態）才算：已在 EMERGENCY 等狀態時警示燈早已在閃，
+    之後的 LAMP,1,0 只是閃爍週期的一步（12/20 情境 3 第 8 回量到 715.9 ms）。"""
     a1 = dc._first(dc._tx(rnd, "IR,A,1"))
     if a1 is None:
+        return None
+    before = [s for t, s in dc._states(rnd) if t < a1[0]]
+    if before and before[-1] != "IDLE":
         return None
     lamp = _first_after(dc._rx(rnd, "LAMP,1,0"), a1[0])
     return _ms(a1[0], lamp[0]) if lamp else None
