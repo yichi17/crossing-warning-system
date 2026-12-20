@@ -112,6 +112,13 @@ void          obstacle_filter_reset(obstacle_filter_t *f);
 obst_result_t obstacle_filter_update(obstacle_filter_t *f, uint16_t mm);  /* 只在狀態改變時回傳 DETECTED/CLEARED */
 ```
 
+- 未受困時連續 `OBSTACLE_CONFIRM_N`（3）筆 `mm < OBSTACLE_THRESHOLD_MM`（300）→ `DETECTED`；已受困時連續 3 筆 `mm >= OBSTACLE_CLEAR_MM`（320）→ `CLEARED`。不符合條件的讀值（包括 300～319）把連續計數歸零，判定維持原狀。`config.h` 以 `_Static_assert` 確保解除門檻高於受困門檻。
+- **遲滯區間（12/20 修改）**：
+  - **原因**：原本受困與解除共用一個門檻（佔位值 500）。12/20 實機串聯手動受困時，玩具車拖回路邊停在讀值約 500 處，讀值隨雜訊（σ = 5 mm）在 484～509 跳動，受困判定在 0.55 s 內解除、受困各 2 次（整回合 `EVT,OBSTACLE` 3 次），號誌紅綠來回閃；列車在綠燈時起步、越過停車線，最後在紅燈時進入平交道。
+  - **依據**：受困門檻改為 300、解除門檻 320，掃描結果見 `docs/protocol.md` 4.5（會被列車撞到的玩具車讀值最高 277，300 沒有漏判；500 讓離軌道近 30 cm 的車也算受困）。只改門檻不夠：車停在讀值約 300 處仍會反覆切換，因此加入遲滯區間；一旦判定受困，要把車再移遠 2 cm 以上才解除，偏向安全。
+  - **影響範圍**：只改 `config.h` 與 `obstacle_filter.c`（`.h` 說明）。狀態機、`events.h`、序列埠協定、MQTT 都不變；車在平交道中央（約 110）或完全移開（8190）時行為與原本相同，自動情境 2 的轉紅時間不受影響（實機 3 回 4.215～4.296 s）。模擬器 `--fake` 模式的假 Pico 有自己的門檻（`FAKE_TOF_THRESHOLD = 250`），只用於沒有 Pico 時的開發，不修改。`tools/serial_scenario.py` 原本只送 100／900，不受影響。
+  - **驗證**：電腦端 `test_obstacle_filter` 12 → 18 項（解除邊界 319／320、遲滯區間兩側、門檻附近雜訊 400 筆不反覆切換），故意改壞 7 種全部抓到；實機以 `serial_scenario.py demo2b` 驗證（第 4 節），正確的韌體 39/39，暫時改成沒有遲滯的韌體在 P4 解除 5 次而失敗。
+
 ### 2.3 tof_monitor（R5.1）
 
 ```c
@@ -250,10 +257,20 @@ uint32_t comm_backoff_next(comm_backoff_t *b);   /* 1 s、2 s、4 s…，最多 
 - **實機情境測試 `tools/serial_scenario.py`**（T11）：只用 Python 標準函式庫，經 USB 序列埠暫代模擬器送出協定訊息，記錄每一行回傳與時間，並檢查轉移表、柵欄平順移動（每步 ≤ 3°）、警示燈交替、WARNING → MONITOR 約 3 秒、所有回傳都符合協定格式（沒有交錯）。情境：`ping`、`demo1`（正常通過）、`demo2`（車輛受困）、`demo3`（IDLE 按下按鈕再長按解除）、`demo3b`（列車接近中按下、長按解除後列車通過）、`demo3c`（受困觸發後長按解除，車仍在時再次判定受困）；`demo3`～`demo3c` 需人按實體按鈕。
   - **T12 起**：和模擬器一樣每 50 ms 持續送出 `TOF`（無車 8190），受困情境改為切換數值；腳本結束停止送出後 Pico 會進入 FAILSAFE，因此新增 `--reboot`（開始前 `picotool reboot -f`）。新增 `demo4`（停止送 `TOF` → FAILSAFE，之後的事件全部忽略）與 `stuck`（搭配 `build-stuck/`：task 卡住 → 重新開機 → FAILSAFE，柵欄維持放下），兩者結束時停在 FAILSAFE，只能放在最後。語音與通知提示改為不等待，避免中斷 `TOF`。
   - **已知問題：`picotool reboot -f` 偶爾不結束**（12/17～12/18 實機調查）：在 macOS 上約 2/10 的機率，Pico 已重新開機（序列埠約 0.15 s 消失、0.9 s 回來），picotool 卻不結束。沒有 watchdog 的 T6a 韌體對照 10 次同樣 2/10，Pico 每次都有重新開機，因此判定與韌體無關，屬 picotool／macOS 的 USB 層問題，不再追查。`--reboot` 因此不等 picotool 結束，改以「序列埠消失再回來」判斷成功，成功後中止 picotool；序列埠 15 秒內沒有回來才算失敗並提示拔插 USB。另外曾有一次插在另一個 USB 孔（bus 0）時，重新開機後 USB 沒有被重新辨識（程式仍在執行），拔插後改用 bus 1 未再發生。
+  - **12/20 起：`demo2b`**（受困判定的遲滯區間，不需人操作，約 35 秒，加入 `all`）：從 MONITOR 開始依序送 P1 讀值 300（不受困）、P2 平均 310 的雜訊 5 s（不受困）、P3 讀值 100（受困）、P4 平均 305 的雜訊 10 s（不解除）、P5 讀值 319（不解除；開始前先確認狀態為 EMERGENCY，否則記一項失敗並跳過）、P6 平均 500 的雜訊 10 s（剛好解除 1 次、之後不再受困）、P7 讀值 100 再 320（受困後解除）、P8 列車通過；最後檢查沒有 `LOG,FATAL`、`obst_dropped = 0`。
+    - 雜訊以固定種子產生（與模擬器相同：高斯 σ = 5、四捨五入、下限 0），每次送出相同的序列；送出前先確認序列有意義（P4 有連續 3 筆在受困門檻兩側、沒有連續 3 筆 >= 320）。P4 的種子使沒有遲滯的韌體反覆解除 5 次，P6 使舊門檻 500 的韌體受困 7 次。
+    - 改用手動拖曳驗證不可行：畫面比例 0.28 px/mm，295～315 只有約 5.6 個像素，滑鼠無法穩定停住 5 秒（12/20 實機兩次嘗試都沒有停在區間內）。
+    - 腳本的門檻常數與 `config.h` 由 `tools/test_serial_scenario.py`（29 項，`python3 -m unittest tools/test_serial_scenario.py`）比對；同一檔以和韌體相同邏輯的參考模型確認序列能區分有／沒有遲滯，並測試 `Link.set_tof_series`、`Scenario.expect_count` 與 P5 的前提。
+    - 實機（12/20）：正確的靜音版 39/39；暫時把解除條件改成 `>= 300` 編譯的 `build-mut/`，P4 解除 5 次、號誌紅綠來回閃而失敗，與參考模型相同。
   - **T13 起**：`--net-off`（等 MQTT 連上 → 語音提示關熱點 → 等 `LOG,comm,wifi_down`／`mqtt_down` → 斷網中執行情境 → 提示打開熱點並停在個人熱點設定畫面 → 等 `LOG,comm,up`）與 `--net-boot-off`（提示關熱點、等筆電 en0 沒有 IP → `--reboot` → 確認 `wifi_fail` → 執行情境 → 同樣提示打開熱點並等重連）；兩者最後都檢查全程沒有 `LOG,FATAL`、`boot=watchdog`，且 `event_dropped=0`（R6.3）。
 - **全系統串聯 `tools/demo_check.py`**（12/19）：模擬器（`simulator/`）開著序列埠時無法再用 `serial_scenario.py`，改讀模擬器每行即時寫入的 `simulator/logs/run_*.csv`（`t_host_us,kind,line`，回合以 `SCN,<name>,start/end/abort` 包住）。只用標準函式庫，測試為 `tools/test_demo_check.py`（`python3 -m unittest tools/test_demo_check.py`）。
   - 檢查模式：依回合檢查計畫書第七節 4 個情境——正常通過（狀態順序、WARNING → MONITOR 2.9～3.2 s、柵欄放下後列車才進入）、受困（`IR,A,1` → `SIG,R` ≤ 4.37 s，紅燈期間沒有 `TX IR,E,1`）、緊急按鈕（`EVT,BUTTON` 後 100 ms 內 `SIG,R`）、ToF 故障（最後一筆 `TOF` → `EVT,FAULT` 0.50～0.70 s、之後一直 FAILSAFE）；共通檢查回合正常結束、柵欄每步 ≤ 3°、警示燈交替、沒有 `LOG` 以外的 `DROP`。`--mqtt` 另外對照 `mqtt_logger.py` 的 CSV，每個 `EVT` 都要有相同 `type` 與 `t_ms` 的 `crossing/event`。
   - 12/19 加入：模擬器送 `TOF` 的最大間隔 < 0.5 s（`tof_fault` 回合除外）；列車接近（`TX IR,A,1`）到完全離開（其後的 `TX IR,X,0`）之間柵欄不升起（R2.2）。
+  - 12/20 加入：
+    - **紅燈期間列車沒有進入改為檢查每一段紅燈**（`_red_windows`：`SIG,R` 到下一個 `SIG,G`／`SIG,OFF`，重送的 `SIG,R` 不切段）。原本只看第一段，C 階段手動受困時列車在第 3 段紅燈進入沒有被抓到。
+    - **受困判定沒有反覆切換**：受困回合（自動與手動）`EVT,OBSTACLE` 最多 1 次。
+    - **手動受困（`trapped_manual`）**：原本只有共通檢查。新增有偵測到受困、`IR,A,1` → `SIG,R` 時間、每一段紅燈期間沒有進入、狀態順序。放車時間由操作的人決定：超過 4.37 s 只註明「放車太晚」不判失敗，此時第一段紅燈中進入屬 R3.6，狀態順序為 WARNING → MONITOR → EMERGENCY → CROSSING → IDLE；及時放車則為 WARNING → MONITOR → EMERGENCY → MONITOR → CROSSING → IDLE。
+    - 以 12/20 實際紀錄重新檢查：C 階段手動回合判失敗（`EVT,OBSTACLE` 3 次、第 3 段紅燈進入），改門檻後放車太晚的回合與重跑的回合判通過。測試 44 → 56 項。
   - `--follow`：即時跟著最新的紀錄唸出提示（情境 3：列車過 A 光束時「請按按鈕」、進入 EMERGENCY 時「請按住 2 秒解除」、長按成立時「可以放開」）。
   - macOS 上的模擬器：`/opt/homebrew/bin/python3.12 -m venv simulator/.venv` 後安裝 `simulator/requirements.txt`；字型已加入 macOS 的黑體（12/19 修改）。
 - **模擬器的序列埠連線改在子行程執行**（12/19，修改戴卓彥的 `simulator/`，新增 `simulator/link_proc.py`）：
@@ -335,4 +352,4 @@ firmware/
    └─ stubs/           替身：Pico SDK（pico/、pico_stub.c）、FreeRTOS（freertos/）、hw_io（hw_io_fake.c）
 ```
 
-專案根目錄另有 `tools/serial_scenario.py`（實機情境測試，見第 4 節）。
+專案根目錄另有 `tools/serial_scenario.py`（實機情境測試）、`tools/demo_check.py`（全系統串聯紀錄檢查）與兩者的測試 `tools/test_serial_scenario.py`、`tools/test_demo_check.py`，見第 4 節。

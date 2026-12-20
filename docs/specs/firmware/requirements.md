@@ -32,7 +32,7 @@
 ## R3 受困偵測與緊急停車
 - **R3.1** WHILE 狀態為 `MONITOR` 或 `EMERGENCY`，系統 SHALL 以每筆 ToF 讀值判斷受困：連續 `OBSTACLE_CONFIRM_N` 筆讀值小於 `OBSTACLE_THRESHOLD_MM` 時產生 `EV_OBSTACLE`。
 - **R3.2** WHEN 狀態為 `MONITOR` 且收到 `EV_OBSTACLE`，系統 SHALL 進入 `EMERGENCY`、號誌轉紅並記錄事件。
-- **R3.3** WHEN 狀態為 `EMERGENCY`（由受困觸發）且連續 `OBSTACLE_CONFIRM_N` 筆讀值大於等於 `OBSTACLE_THRESHOLD_MM`，系統 SHALL 產生 `EV_CLEAR`、回到 `MONITOR` 並將號誌轉綠。
+- **R3.3** WHEN 狀態為 `EMERGENCY`（由受困觸發）且連續 `OBSTACLE_CONFIRM_N` 筆讀值大於等於 `OBSTACLE_CLEAR_MM`，系統 SHALL 產生 `EV_CLEAR`、回到 `MONITOR` 並將號誌轉綠。`OBSTACLE_CLEAR_MM` 高於 `OBSTACLE_THRESHOLD_MM`，兩者之間為遲滯區間：讀值落在區間內時維持目前的判定（12/20 修改，原本解除也用 `OBSTACLE_THRESHOLD_MM`）。
 - **R3.4** WHILE 狀態不是 `MONITOR` 或 `EMERGENCY`，系統 SHALL NOT 產生 `EV_OBSTACLE`；ToF 讀值仍用於 R5.1 的逾時偵測。
 - **R3.5** WHEN 狀態為 `MONITOR` 且收到 `EV_IR_ENTRY`，系統 SHALL 進入 `CROSSING` 並停止受困判定（避免把通過的列車誤判為受困車輛）。
 - **R3.6** WHEN 狀態為 `EMERGENCY` 且收到 `EV_IR_ENTRY`（列車未及停車），系統 SHALL 進入 `CROSSING`、停止受困判定、確保柵欄放下與警示開啟，號誌維持紅燈直到列車離開（R2.2）；按鈕觸發的緊急狀態也隨之結束（Q2）。
@@ -75,7 +75,8 @@
 | `GATE_UP_DEG` / `GATE_DOWN_DEG` | 0 / 90 |
 | `GATE_STEP_MS` / `GATE_STEP_DEG` | 20 / 3 |
 | `BUTTON_LONG_PRESS_MS` | 2000 |
-| `OBSTACLE_THRESHOLD_MM` | 待實測（模擬器的道路寬度決定） |
+| `OBSTACLE_THRESHOLD_MM` | 300（12/20 依模擬器幾何決定，見 `docs/protocol.md` 4.5；原為佔位值 500） |
+| `OBSTACLE_CLEAR_MM` | 320（解除門檻，比受困門檻高 20 mm ≈ 4σ 的遲滯區間，12/20 新增） |
 | `OBSTACLE_CONFIRM_N` | 3 |
 | `TOF_TIMEOUT_MS` | 500 |
 | `TASK_HEARTBEAT_TIMEOUT_MS` | 1000 |
