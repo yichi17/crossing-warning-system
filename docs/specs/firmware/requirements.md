@@ -45,7 +45,7 @@
 - **R4.5** WHEN 依 R4.4 解除，系統 SHALL 依列車位置決定下一狀態，四項輸出全部重新下令、號誌轉綠：沒有列車 → `IDLE`（柵欄升起、警示關、受困判定關）；列車接近中 → `MONITOR`（柵欄放下、警示開、受困判定重新開始計數）；列車在平交道上 → `CROSSING`（柵欄放下、警示開、受困判定關）。列車位置依進入 `EMERGENCY` 前的狀態判定（`IDLE` 為沒有列車；`WARNING`、`MONITOR` 為接近中；`CROSSING` 為在平交道上），並在 `EMERGENCY` 期間依 `EV_IR_APPROACH`（沒有列車 → 接近中）、`EV_IR_EXIT`（→ 沒有列車）更新，更新時不輸出動作。
 
 ## R5 Fail-safe 保護
-- **R5.1** IF 超過 `TOF_TIMEOUT_MS` 未收到任何 ToF 讀值，系統 SHALL 產生 `EV_FAULT` 並進入 `FAILSAFE`。
+- **R5.1** IF 超過 `TOF_TIMEOUT_MS` 未收到任何 ToF 讀值，系統 SHALL 產生 `EV_FAULT` 並進入 `FAILSAFE`。例外：開機後收到第一筆讀值之前不判定逾時，避免模擬器尚未連上就進入 `FAILSAFE`（代價是模擬器自始至終未連上時不會進入 `FAILSAFE`；Demo 時必定先接上模擬器，見 design.md 2.3；12/20 T15 補上）。
 - **R5.2** IF 任一受監控的 task 超過 `TASK_HEARTBEAT_TIMEOUT_MS` 未回報心跳，系統 SHALL 停止餵硬體 watchdog，使系統在 `WATCHDOG_TIMEOUT_MS` 內重新啟動。
 - **R5.3** WHEN 系統因 watchdog 重新啟動，系統 SHALL 直接進入 `FAILSAFE`。
 - **R5.4** WHILE 狀態為 `FAILSAFE`，系統 SHALL 放下柵欄、持續警示、號誌為紅燈，且忽略所有事件；只能以重新上電解除（另見 Q3）。

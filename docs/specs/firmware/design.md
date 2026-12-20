@@ -227,6 +227,11 @@ uint32_t comm_backoff_next(comm_backoff_t *b);   /* 1 s、2 s、4 s…，最多 
 - **長按偵測**（T6a，R4.4）：CrossingTask 每一圈（最長 20 ms）呼叫 `hw_button_is_pressed()`，交給 core 的 `button_hold`；連續按住滿 `BUTTON_LONG_PRESS_MS` 時產生 `EV_BUTTON_LONG`（`t_us` 為達到的時間），與其他事件同樣經狀態機、送 `EVT`、分派動作。按下的 `EV_BUTTON` 由中斷投遞，一定比 2 秒後的長按先處理。`hw_button_is_pressed()` 只讀取 `hw_io.c` 的變數、不驅動元件，因此不經輸出層的 mutex。
 - **時間戳**：`EVT` 的 `t_us` 為事件產生的時間（`sim_link` 解析時、按鈕中斷時）；`EV_OBSTACLE`／`EV_CLEAR` 沿用確認的那一筆 ToF 讀值的時間，供 T14 計算反應時間。
 - **事件投遞**（`src/rtos/event_queue.c`）：`event_post()`、`event_post_from_isr()` 一律不等待，佇列滿時丟棄並計數，由 HeartbeatTask 的 LOG 回報。按鈕回呼在中斷中執行，只呼叫 `event_post_from_isr()`；`configMAX_SYSCALL_INTERRUPT_PRIORITY` 為 16，SDK 預設中斷優先權 0x80 低於此值，可合法使用 FromISR API。按鈕在 CrossingTask 啟動後才以 `hw_button_init()` 註冊，避免排程器啟動前的中斷要求切換 task。
+- **已知限制：事件佇列滿時，以變化觸發的事件遺失後不會再產生**（12/20 T15 審查發現，決定不修改，記錄於此）：
+  - `event_post()` 送不進事件佇列（長度 16）時只計數；ObstacleTask 不檢查投遞結果，`obstacle_filter` 已改變判定，之後不會重送 `EV_OBSTACLE`／`EV_CLEAR`；`sim_link` 的 IR 事件只在光束變化時送一次；受困偵測開關訊息送不進 ObstacleTask 佇列時等 20 ms 後放棄（計入 `obst_dropped`）。
+  - 可能的結果：`EV_OBSTACLE` 遺失時停在 MONITOR、號誌綠燈；`EV_IR_APPROACH` 遺失時停在 IDLE，列車通過時柵欄升起；`EV_IR_EXIT` 遺失時停在 CROSSING、柵欄一直放下。
+  - 發生條件：SerialTask 持有序列埠 mutex 解析輸入時，CrossingTask 處理非 ToF 事件需要同一把 mutex 而等待，同一次讀到的後續行累積在佇列中；要一次累積超過 16 行（USB 積壓約 0.8 s 以上）才會滿。
+  - 現況：12/20 所有實機紀錄（含 T14 量測，`LOG,alive` 共 179 筆以上）的 `event_dropped`、`obst_dropped` 都是 0，未曾發生；不另做壓力測試。HeartbeatTask 持續回報這兩個計數，Demo 與量測後以紀錄確認。
 - **開機順序**（`main.c`）：`watchdog_enable_caused_reboot()` → `stdio_init_all()` → `out_init()` → `tasks_start(booted_by_watchdog)`（`fsm_init`、送出初始輸出、建立佇列與 tasks、`sim_link_init(event_post)`）→ `safety_start()` → `comm_start(booted_by_watchdog)` → HeartbeatTask → `vTaskStartScheduler()`。開機時 USB 序列埠尚未被電腦辨識，初始輸出會遺失，由每秒的定期重送補上；開機原因因此改由 HeartbeatTask 每 10 秒的 LOG 回報。
   - **R5.3 的判斷**：`watchdog_enable_caused_reboot()` 只在「啟用 watchdog 後逾時」造成的重新開機為 true。上電、`picotool load -x -f` 與 `picotool reboot -f`（經 USB reset 介面呼叫 `watchdog_reboot()`，會清除判斷用的 scratch 暫存器）都是一般開機，回到 IDLE。
 - **建立失敗**：Pico SDK 預設以 Release 編譯，`assert` 被關閉，`configASSERT` 不會檢查；佇列與 task 建立失敗一律明確 `panic("LOG,FATAL,…")`（記憶體不足另由 `vApplicationMallocFailedHook` panic）。
