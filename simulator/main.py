@@ -12,16 +12,19 @@ UI：上方按鈕執行情境 / 切換故障 / 設定重複次數 N；滑鼠左�
 """
 import argparse
 import math
+import os
 import sys
 import time
 from dataclasses import dataclass
 from typing import Callable
 
+os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")   # 連線子行程（spawn）也會 import 本檔
 import pygame
 
 import config
 from fake_pico import FakePico
 from link import Link, LoopbackTransport, Msg, SerialTransport, Transport
+from link_proc import ProcessLink, ThreadedLink, TransportSpec
 from logger import Logger
 from scenarios import AUTO_ALL, SCENARIOS, ScenarioRunner, cleanup
 from sensors import FaultInjector, IrSensors, TofSource, tof_ray_hits
@@ -253,6 +256,7 @@ class App:
                 self.resend_blocked_ir()
         self.runner.step()
         self.world.update(dt, self.pico.sig)
+        self.link.publish_tof()             # ProcessLink：把本幀的 ToF 交給連線子行程
         self.send_ir(self.faults.filter_ir(self.irs.check(self.world.train)))
 
     def draw(self, scr: pygame.Surface, font: pygame.font.Font) -> None:
@@ -360,9 +364,17 @@ def make_transport(fake: bool, port: str | None) -> tuple[Transport, FakePico | 
     return SerialTransport(port), None
 
 
+def make_link(fake: bool, port: str | None, log_path=None, threaded: bool = False):
+    """預設在子行程執行連線（ProcessLink）；threaded=True 用原本的執行緒版（與 pygame 共用 GIL）。"""
+    spec = TransportSpec("fake", None) if fake else TransportSpec("serial", port)
+    return (ThreadedLink if threaded else ProcessLink)(spec, log_path)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--fake", action="store_true", help="接假 Pico（無硬體）")
+    ap.add_argument("--threaded-link", action="store_true",
+                    help="連線改在主行程的執行緒執行（舊作法；pygame 佔住 GIL 時 TOF 會停頓，只供比較）")
     ap.add_argument("--port", help="指定 COM port，不依 VID 自動尋找")
     ap.add_argument("--repeat", type=int, default=1, help="每個情境自動重複次數 N")
     ap.add_argument("--run", help=f"啟動後自動執行的情境，逗號分隔：{','.join(SCENARIOS)} 或 all")
@@ -379,20 +391,21 @@ def main() -> None:
     for w in config.check():
         print("[config 警告]", w)
 
-    logger = Logger()
-    transport, fake = make_transport(a.fake, a.port)
-    link = Link(transport, logger)
+    link = make_link(a.fake, a.port, threaded=a.threaded_link)
+    logger = link.logger
     app = App(link, logger, repeat=a.repeat)
-    if fake:
-        fake.start()
-    link.start()
-    if run_keys:
-        app.run_scenarios(run_keys)
 
+    # 先完成 pygame 初始化、建立視窗、載入字型，再開始連線送 TOF：
+    # 這些步驟會長時間佔住 GIL，期間 TX 執行緒送不出 TOF，間隔超過 500 ms 時 Pico 會進入 FAILSAFE。
     pygame.init()
     scr = pygame.display.set_mode((config.SCREEN_W, config.SCREEN_H))
     pygame.display.set_caption("平交道模擬器")
-    font = pygame.font.SysFont("microsoftjhenghei,microsoftyahei,arial", config.FONT_SIZE)
+    # Windows：微軟正黑體；macOS：黑體（STHeiti）或 Arial Unicode（macOS 的 Arial 沒有中文字）
+    font = pygame.font.SysFont("microsoftjhenghei,microsoftyahei,stheitimedium,arialunicode,arial", config.FONT_SIZE)
+
+    link.start()
+    if run_keys:
+        app.run_scenarios(run_keys)
     clock = pygame.time.Clock()
     clock.tick()
     try:
@@ -413,8 +426,6 @@ def main() -> None:
                 running = False
     finally:
         link.stop()
-        if fake:
-            fake.stop()
         logger.close()
         pygame.quit()
     print(f"情境完成 {app.runner.completed}、中止 {app.runner.aborted}")

@@ -1,5 +1,5 @@
 /*
- * sim_link 單元測試（吳柏霖 12/9 交付的 firmware/sim_link.c，未修改）
+ * sim_link 單元測試（吳柏霖 12/9 交付的 firmware/sim_link.c；12/19 改為 X 光束恢復時才產生 EV_IR_EXIT）
  * 依 docs/protocol.md 第一節檢查序列埠訊息的解析與送出格式。
  * Pico SDK 由 firmware/test/stubs/ 的替身提供。
  */
@@ -57,16 +57,16 @@ static void test_ir_approach_blocked_emits_event(void)
     TEST_ASSERT_EQUAL_UINT32(0, sim_link_rx_dropped_count());
 }
 
-/* 2. E、X 對應 EV_IR_ENTRY、EV_IR_EXIT */
+/* 2. E、X 對應 EV_IR_ENTRY、EV_IR_EXIT（X 在恢復時產生） */
 static void test_ir_entry_and_exit_map_to_events(void)
 {
-    feed("IR,E,1\nIR,X,1\n");
+    feed("IR,E,1\nIR,X,1\nIR,X,0\n");
     TEST_ASSERT_EQUAL_INT(2, n_events);
     TEST_ASSERT_EQUAL_INT(EV_IR_ENTRY, events[0].type);
     TEST_ASSERT_EQUAL_INT(EV_IR_EXIT, events[1].type);
 }
 
-/* 3. 同一道光束連續遮斷只產生一次事件（只在 通 → 遮斷 時產生） */
+/* 3. 同一道光束連續遮斷只產生一次事件（A、E 只在 通 → 遮斷 時產生） */
 static void test_ir_repeated_blocked_emits_once(void)
 {
     feed("IR,A,1\nIR,A,1\nIR,A,1\n");
@@ -92,8 +92,64 @@ static void test_ir_clear_alone_emits_nothing(void)
 /* 6. 三道光束各自記錄狀態 */
 static void test_ir_beams_are_independent(void)
 {
-    feed("IR,A,1\nIR,E,1\nIR,X,1\n");
+    feed("IR,A,1\nIR,E,1\nIR,X,1\nIR,X,0\n");
     TEST_ASSERT_EQUAL_INT(3, n_events);
+}
+
+/* ===== X 光束：遮斷 → 通（車尾通過、列車完全離開）才產生 EV_IR_EXIT ===== */
+
+/* 6a. X 遮斷（車頭到達出口）不產生事件，但算成功解析 */
+static void test_ir_exit_blocked_emits_nothing(void)
+{
+    feed("IR,X,1\n");
+    TEST_ASSERT_EQUAL_INT(0, n_events);
+    TEST_ASSERT_EQUAL_UINT32(1, sim_link_rx_ok_count());
+}
+
+/* 6b. X 遮斷後恢復 → 一個 EV_IR_EXIT，t_us 為恢復那一行的時間 */
+static void test_ir_exit_cleared_emits_exit_at_clear_time(void)
+{
+    stub_set_time_us(1000);
+    feed("IR,X,1\n");
+    stub_set_time_us(2400000);
+    feed("IR,X,0\n");
+    TEST_ASSERT_EQUAL_INT(1, n_events);
+    TEST_ASSERT_EQUAL_INT(EV_IR_EXIT, events[0].type);
+    TEST_ASSERT_EQUAL_UINT32(0, events[0].value);
+    TEST_ASSERT_EQUAL_UINT64(2400000, events[0].t_us);
+}
+
+/* 6c. 沒有先遮斷就收到 X 恢復（開機、重新連線）不產生事件 */
+static void test_ir_exit_clear_without_block_emits_nothing(void)
+{
+    feed("IR,X,0\nIR,X,0\n");
+    TEST_ASSERT_EQUAL_INT(0, n_events);
+    TEST_ASSERT_EQUAL_UINT32(2, sim_link_rx_ok_count());
+}
+
+/* 6d. 重複遮斷（重新連線時模擬器重送）只在恢復時產生一次 */
+static void test_ir_exit_repeated_block_then_clear_emits_once(void)
+{
+    feed("IR,X,1\nIR,X,1\nIR,X,0\n");
+    TEST_ASSERT_EQUAL_INT(1, n_events);
+}
+
+/* 6e. 兩列車各自離開 → 兩次 */
+static void test_ir_exit_two_trains_emit_twice(void)
+{
+    feed("IR,X,1\nIR,X,0\nIR,X,1\nIR,X,0\n");
+    TEST_ASSERT_EQUAL_INT(2, n_events);
+    TEST_ASSERT_EQUAL_INT(EV_IR_EXIT, events[1].type);
+}
+
+/* 6f. E 不受影響：遮斷時產生、恢復時不產生 */
+static void test_ir_entry_still_fires_on_block_only(void)
+{
+    feed("IR,E,1\n");
+    TEST_ASSERT_EQUAL_INT(1, n_events);
+    TEST_ASSERT_EQUAL_INT(EV_IR_ENTRY, events[0].type);
+    feed("IR,E,0\n");
+    TEST_ASSERT_EQUAL_INT(1, n_events);
 }
 
 /* ===== TOF ===== */
@@ -280,6 +336,12 @@ int main(void)
     RUN_TEST(test_ir_clear_then_blocked_emits_again);
     RUN_TEST(test_ir_clear_alone_emits_nothing);
     RUN_TEST(test_ir_beams_are_independent);
+    RUN_TEST(test_ir_exit_blocked_emits_nothing);
+    RUN_TEST(test_ir_exit_cleared_emits_exit_at_clear_time);
+    RUN_TEST(test_ir_exit_clear_without_block_emits_nothing);
+    RUN_TEST(test_ir_exit_repeated_block_then_clear_emits_once);
+    RUN_TEST(test_ir_exit_two_trains_emit_twice);
+    RUN_TEST(test_ir_entry_still_fires_on_block_only);
     RUN_TEST(test_tof_emits_sample_with_distance);
     RUN_TEST(test_tof_range_boundaries);
     RUN_TEST(test_ping_replies_pong_without_event);

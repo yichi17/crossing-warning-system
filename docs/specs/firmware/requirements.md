@@ -25,14 +25,14 @@
 
 ## R2 自動柵欄控制
 - **R2.1** WHEN 狀態為 `WARNING` 且警示計時達到 `WARNING_DELAY_MS`，系統 SHALL 放下柵欄（`GATE_DOWN_DEG`）並進入 `MONITOR`。
-- **R2.2** WHEN 狀態為 `CROSSING` 且收到 `EV_IR_EXIT`，系統 SHALL 升起柵欄（`GATE_UP_DEG`）、關閉警示、號誌轉綠並回到 `IDLE`（號誌在 R3.6 的情況下為紅燈，離開時一律轉綠）。
+- **R2.2** WHEN 狀態為 `CROSSING` 且收到 `EV_IR_EXIT`（X 光束由遮斷變通，車尾通過、列車完全離開；12/19 修改），系統 SHALL 升起柵欄（`GATE_UP_DEG`）、關閉警示、號誌轉綠並回到 `IDLE`（號誌在 R3.6 的情況下為紅燈，離開時一律轉綠）。
 - **R2.3** 柵欄 SHALL 以平順方式移動（每 `GATE_STEP_MS` 移動 `GATE_STEP_DEG`），不得瞬間跳到目標角度。
 - **R2.4** WHEN 狀態為 `WARNING` 且收到 `EV_IR_ENTRY`（列車在 `WARNING_DELAY_MS` 內即抵達），系統 SHALL 立即放下柵欄並進入 `CROSSING`，受困判定維持關閉（Q5）。
 
 ## R3 受困偵測與緊急停車
 - **R3.1** WHILE 狀態為 `MONITOR` 或 `EMERGENCY`，系統 SHALL 以每筆 ToF 讀值判斷受困：連續 `OBSTACLE_CONFIRM_N` 筆讀值小於 `OBSTACLE_THRESHOLD_MM` 時產生 `EV_OBSTACLE`。
 - **R3.2** WHEN 狀態為 `MONITOR` 且收到 `EV_OBSTACLE`，系統 SHALL 進入 `EMERGENCY`、號誌轉紅並記錄事件。
-- **R3.3** WHEN 狀態為 `EMERGENCY`（由受困觸發）且連續 `OBSTACLE_CONFIRM_N` 筆讀值大於等於 `OBSTACLE_THRESHOLD_MM`，系統 SHALL 產生 `EV_CLEAR`、回到 `MONITOR` 並將號誌轉綠。
+- **R3.3** WHEN 狀態為 `EMERGENCY`（由受困觸發）且連續 `OBSTACLE_CONFIRM_N` 筆讀值大於等於 `OBSTACLE_CLEAR_MM`，系統 SHALL 產生 `EV_CLEAR`、回到 `MONITOR` 並將號誌轉綠。`OBSTACLE_CLEAR_MM` 高於 `OBSTACLE_THRESHOLD_MM`，兩者之間為遲滯區間：讀值落在區間內時維持目前的判定（12/20 修改，原本解除也用 `OBSTACLE_THRESHOLD_MM`）。
 - **R3.4** WHILE 狀態不是 `MONITOR` 或 `EMERGENCY`，系統 SHALL NOT 產生 `EV_OBSTACLE`；ToF 讀值仍用於 R5.1 的逾時偵測。
 - **R3.5** WHEN 狀態為 `MONITOR` 且收到 `EV_IR_ENTRY`，系統 SHALL 進入 `CROSSING` 並停止受困判定（避免把通過的列車誤判為受困車輛）。
 - **R3.6** WHEN 狀態為 `EMERGENCY` 且收到 `EV_IR_ENTRY`（列車未及停車），系統 SHALL 進入 `CROSSING`、停止受困判定、確保柵欄放下與警示開啟，號誌維持紅燈直到列車離開（R2.2）；按鈕觸發的緊急狀態也隨之結束（Q2）。
@@ -45,7 +45,7 @@
 - **R4.5** WHEN 依 R4.4 解除，系統 SHALL 依列車位置決定下一狀態，四項輸出全部重新下令、號誌轉綠：沒有列車 → `IDLE`（柵欄升起、警示關、受困判定關）；列車接近中 → `MONITOR`（柵欄放下、警示開、受困判定重新開始計數）；列車在平交道上 → `CROSSING`（柵欄放下、警示開、受困判定關）。列車位置依進入 `EMERGENCY` 前的狀態判定（`IDLE` 為沒有列車；`WARNING`、`MONITOR` 為接近中；`CROSSING` 為在平交道上），並在 `EMERGENCY` 期間依 `EV_IR_APPROACH`（沒有列車 → 接近中）、`EV_IR_EXIT`（→ 沒有列車）更新，更新時不輸出動作。
 
 ## R5 Fail-safe 保護
-- **R5.1** IF 超過 `TOF_TIMEOUT_MS` 未收到任何 ToF 讀值，系統 SHALL 產生 `EV_FAULT` 並進入 `FAILSAFE`。
+- **R5.1** IF 超過 `TOF_TIMEOUT_MS` 未收到任何 ToF 讀值，系統 SHALL 產生 `EV_FAULT` 並進入 `FAILSAFE`。例外：開機後收到第一筆讀值之前不判定逾時，避免模擬器尚未連上就進入 `FAILSAFE`（代價是模擬器自始至終未連上時不會進入 `FAILSAFE`；Demo 時必定先接上模擬器，見 design.md 2.3；12/20 T15 補上）。
 - **R5.2** IF 任一受監控的 task 超過 `TASK_HEARTBEAT_TIMEOUT_MS` 未回報心跳，系統 SHALL 停止餵硬體 watchdog，使系統在 `WATCHDOG_TIMEOUT_MS` 內重新啟動。
 - **R5.3** WHEN 系統因 watchdog 重新啟動，系統 SHALL 直接進入 `FAILSAFE`。
 - **R5.4** WHILE 狀態為 `FAILSAFE`，系統 SHALL 放下柵欄、持續警示、號誌為紅燈，且忽略所有事件；只能以重新上電解除（另見 Q3）。
@@ -75,7 +75,8 @@
 | `GATE_UP_DEG` / `GATE_DOWN_DEG` | 0 / 90 |
 | `GATE_STEP_MS` / `GATE_STEP_DEG` | 20 / 3 |
 | `BUTTON_LONG_PRESS_MS` | 2000 |
-| `OBSTACLE_THRESHOLD_MM` | 待實測（模擬器的道路寬度決定） |
+| `OBSTACLE_THRESHOLD_MM` | 300（12/20 依模擬器幾何決定，見 `docs/protocol.md` 4.5；原為佔位值 500） |
+| `OBSTACLE_CLEAR_MM` | 320（解除門檻，比受困門檻高 20 mm ≈ 4σ 的遲滯區間，12/20 新增） |
 | `OBSTACLE_CONFIRM_N` | 3 |
 | `TOF_TIMEOUT_MS` | 500 |
 | `TASK_HEARTBEAT_TIMEOUT_MS` | 1000 |

@@ -28,8 +28,13 @@
 #define BUTTON_LONG_PRESS_MS 2000
 
 /* R3.1、R3.3 受困判定 */
-#define OBSTACLE_THRESHOLD_MM 500 /* 佔位值：待戴卓彥提供模擬器的道路寬度與無車／有車時的距離後調整 */
+/* 依模擬器幾何掃描（12/20）：會被列車撞到的玩具車（與 y∈[-60,60] 重疊），ToF 看得到時讀值最高 277 mm；
+ * 300 與 277 相距 23 mm ≈ 4.6σ（雜訊 σ = 5 mm）。原本的佔位值 500 讓離軌道近 30 cm 的車也算受困，
+ * 且車停在讀值約 500 處時判定隨雜訊反覆切換（C 階段實測）。 */
+#define OBSTACLE_THRESHOLD_MM 300 /* 受困：連續 N 筆 <  此值（R3.1） */
+#define OBSTACLE_CLEAR_MM     320 /* 解除：連續 N 筆 >= 此值（R3.3）；比受困門檻高 4σ 的遲滯區間，避免反覆切換 */
 #define OBSTACLE_CONFIRM_N    3   /* 連續幾筆讀值才確認受困／解除 */
+_Static_assert(OBSTACLE_CLEAR_MM > OBSTACLE_THRESHOLD_MM, "解除門檻必須高於受困門檻（遲滯區間）");
 
 /* R5.1 ToF 讀值逾時 */
 #define TOF_TIMEOUT_MS 500 /* 距上一筆讀值「超過」此時間即逾時（剛好等於不算） */

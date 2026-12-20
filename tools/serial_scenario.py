@@ -7,8 +7,15 @@ serial_scenario.py — 實機情境測試（T11 起使用）
 
 用法：
     python3 tools/serial_scenario.py [情境 ...] [--port /dev/cu.usbmodemXXXX] [--log 檔案] [--quiet] [--reboot] [--net-off | --net-boot-off]
-    情境：ping demo1 demo2 demo3 demo3b demo3c demo4 stuck
-          all = ping demo1 demo2 demo3 demo3b demo3c（預設）；demo4、stuck 需另外指定且必須放在最後
+    情境：ping demo1 demo2 demo2b demo3 demo3b demo3c demo4 stuck
+          all = ping demo1 demo2 demo2b demo3 demo3b demo3c（預設）；demo4、stuck 需另外指定且必須放在最後
+
+    demo2b（12/20，受困判定的遲滯區間：受困 < 300、解除 >= 320）：不需人操作，約 35 秒。
+      雜訊讀值以固定種子產生（σ = 5，與模擬器相同），送出前先確認序列能區分有／沒有遲滯的韌體。
+      P1 MONITOR 讀值 300（1 s）→ 不受困          P2 MONITOR 平均 310 的雜訊（5 s）→ 不受困
+      P3 讀值 100 → 受困、EMERGENCY               P4 平均 305 的雜訊（10 s）→ 不解除（C 階段手動受困的情況）
+      P5 讀值 319（1 s）→ 不解除                   P6 平均 500 的雜訊（10 s）→ 剛好解除 1 次、之後不再受困
+      P7 讀值 100 → 受困；320 → 解除               P8 列車通過 → IDLE
 
     ToF（T12，R5.1）：和模擬器一樣，連線期間每 50 ms 持續送出 TOF（無車時 8190），
     只在 >>> 顯示數值改變。超過 500 ms 沒有讀值 Pico 就進入 FAILSAFE，只能重新開機解除，
@@ -39,10 +46,13 @@ serial_scenario.py — 實機情境測試（T11 起使用）
 結束碼：全部通過為 0，否則為 1。
 """
 import argparse
+import collections
 import glob
 import os
+import random
 import re
 import select
+import statistics
 import subprocess
 import sys
 import termios
@@ -62,6 +72,61 @@ PROTOCOL_LINE = re.compile(
 
 TOF_PERIOD = 0.05   # 與模擬器相同：每 50 ms 一筆
 TOF_NO_CAR = 8190   # 無車時的讀值
+TOF_NOISE_SIGMA = 5  # 與模擬器相同的雜訊
+
+# 受困判定（必須與 firmware/src/core/config.h 相同；test_serial_scenario.py 會比對）
+OBSTACLE_THRESHOLD_MM = 300  # 受困：連續 N 筆 <  此值
+OBSTACLE_CLEAR_MM = 320      # 解除：連續 N 筆 >= 此值
+OBSTACLE_CONFIRM_N = 3
+
+# demo2b 的雜訊序列：名稱 → (條件, 平均, σ, 筆數, 種子)；種子選定後固定，每次執行送出相同的序列
+DEMO2B_SERIES = {
+    "P2": ("band_absent", 310, TOF_NOISE_SIGMA, 100, 0),
+    "P4": ("band_present", 305, TOF_NOISE_SIGMA, 200, 1375),  # 沒有遲滯的韌體會反覆解除 5 次
+    "P6": ("far", 500, TOF_NOISE_SIGMA, 200, 0),
+}
+
+
+def noise_series(mean, sigma, n, seed):
+    """與模擬器相同的雜訊模型：高斯、四捨五入、下限 0。使用獨立的亂數產生器，不影響全域 random。"""
+    rnd = random.Random(seed)
+    return [max(0, round(rnd.gauss(mean, sigma))) for _ in range(n)]
+
+
+def _has_run(series, pred, k=OBSTACLE_CONFIRM_N):
+    """是否有連續 k 筆符合 pred。"""
+    run = 0
+    for v in series:
+        run = run + 1 if pred(v) else 0
+        if run >= k:
+            return True
+    return False
+
+
+def check_series(series, kind):
+    """確認 demo2b 的序列有意義；回傳問題清單（空清單表示符合）。
+    band_present：已受困時送出。必須有連續 N 筆 >= 受困門檻、也有連續 N 筆 < 受困門檻
+                  （沒有遲滯的韌體一定會反覆解除／受困），且不能有連續 N 筆 >= 解除門檻（正確的韌體也會解除）。
+    band_absent： 未受困時送出。不能有連續 N 筆 < 受困門檻。
+    far：         全部 >= 解除門檻（第 N 筆一定解除、之後不會再受困）。"""
+    th, cl, n = OBSTACLE_THRESHOLD_MM, OBSTACLE_CLEAR_MM, OBSTACLE_CONFIRM_N
+    bad = []
+    if kind == "band_present":
+        if not _has_run(series, lambda v: v >= th):
+            bad.append(f"沒有連續 {n} 筆 >= {th}（無法驗證不會反覆解除）")
+        if not _has_run(series, lambda v: v < th):
+            bad.append(f"沒有連續 {n} 筆 < {th}（無法驗證不會反覆受困）")
+        if _has_run(series, lambda v: v >= cl):
+            bad.append(f"有連續 {n} 筆 >= {cl}（正確的韌體也會解除）")
+    elif kind == "band_absent":
+        if _has_run(series, lambda v: v < th):
+            bad.append(f"有連續 {n} 筆 < {th}（正確的韌體也會判定受困）")
+    elif kind == "far":
+        if min(series) < cl:
+            bad.append(f"有讀值 < {cl}（最小 {min(series)}）")
+    else:
+        raise ValueError(f"未知的序列條件：{kind}")
+    return bad
 
 
 class LinkLost(Exception):
@@ -88,23 +153,39 @@ class Link:
         self.buf = b""
         self.lines = []  # (t, text)
         self.log = open(log_file, "w", encoding="utf-8") if log_file else None
-        self.tof_mm = None       # None：不送 TOF
+        self.tof_mm = None       # 目前持續送出的讀值；None：不送 TOF
+        self.tof_queue = collections.deque()  # set_tof_series 尚未送出的讀值
         self.tof_next = 0.0      # 下一筆的時間（monotonic）
         self.tof_last_sent = None  # 最後一筆送出的時間（now()）
 
     def set_tof(self, mm):
-        """改變持續送出的 TOF 讀值（None 為停止）；新的值立即送出第一筆。"""
-        if mm == self.tof_mm:
+        """改變持續送出的 TOF 讀值（None 為停止）；新的值立即送出第一筆。會取消尚未送完的序列。"""
+        if mm == self.tof_mm and not self.tof_queue:
             return
+        self.tof_queue.clear()
         self.tof_mm = mm
         self._print(f"[{self.now():7.3f}] >>> " + (f"TOF,{mm}（之後每 50 ms 持續送出）" if mm is not None
                                                   else "（停止送 TOF）"))
         self.tof_next = time.monotonic()
         self._tick_tof()
 
+    def set_tof_series(self, values, label=""):
+        """每 50 ms 依序送出 values，送完後持續送最後一個值（避免 ToF 逾時）；第一筆立即送出。"""
+        values = list(values)
+        if not values:
+            raise ValueError("序列不能是空的")
+        self._print(f"[{self.now():7.3f}] >>> TOF 雜訊序列{'（' + label + '）' if label else ''}："
+                    f"平均 {statistics.mean(values):.1f}、σ {statistics.pstdev(values):.1f}、"
+                    f"範圍 {min(values)}～{max(values)}、共 {len(values)} 筆（之後持續送 {values[-1]}）")
+        self.tof_queue = collections.deque(values)
+        self.tof_next = time.monotonic()
+        self._tick_tof()
+
     def _tick_tof(self):
-        if self.tof_mm is None or time.monotonic() < self.tof_next:
+        if (self.tof_mm is None and not self.tof_queue) or time.monotonic() < self.tof_next:
             return
+        if self.tof_queue:
+            self.tof_mm = self.tof_queue.popleft()
         try:
             os.write(self.fd, f"TOF,{self.tof_mm}\n".encode("ascii"))
         except OSError as e:
@@ -239,6 +320,12 @@ class Scenario:
         found = [line for _, line in self.since_mark() if line == text or line.startswith(text)]
         return self.check(not found, what)
 
+    def expect_count(self, pattern, n, what):
+        """mark 之後符合 pattern（regex）的行剛好 n 行。"""
+        pat = re.compile(pattern)
+        c = sum(1 for _, line in self.since_mark() if pat.match(line))
+        return self.check(c == n, f"{what}：{c} 次（應為 {n} 次）")
+
     def wait_state(self, state, timeout):
         """不送訊息，等目前狀態（含每秒重送）為 state。"""
         self.set_mark()
@@ -294,19 +381,24 @@ def to_idle(sc):
 
 
 def pass_train(sc):
-    """列車進入與離開：CROSSING → IDLE、柵欄平順升起、號誌綠、警示關（R2.2、R3.5／R3.6）。"""
+    """列車進入與離開：CROSSING → IDLE、柵欄平順升起、號誌綠、警示關（R2.2、R3.5／R3.6）。
+    X 光束遮斷（車頭到達出口）時列車仍在平交道上；恢復（車尾通過）才算完全離開（12/19 修改）。"""
     sc.send("IR,E,1")
     sc.expect("STATE,CROSSING", 0.5)
     sc.send("IR,E,0")
+    sc.send("IR,X,1", settle=0.5)
+    sc.expect_absent("EVT,IR_EXIT", "X 遮斷（車頭到達出口）時沒有 EVT,IR_EXIT")
+    sc.expect_absent("STATE,IDLE", "X 遮斷時仍在 CROSSING")
+    gates = set(gate_values(sc.since_mark()))
+    sc.check(gates <= {90}, f"X 遮斷時柵欄維持放下（{sorted(gates) or '無變化'}）")
     begin = len(sc.link.lines)
-    sc.send("IR,X,1")
-    sc.expect(r"^EVT,IR_EXIT,\d+$", 0.5, "收到 EVT,IR_EXIT")
+    sc.send("IR,X,0")
+    sc.expect(r"^EVT,IR_EXIT,\d+$", 0.5, "X 恢復（車尾通過）後收到 EVT,IR_EXIT")
     sc.expect("STATE,IDLE", 0.5)
     sc.expect("SIG,G", 0.5)
     sc.expect("LAMP,0,0", 1.0)
     sc.expect("GATE,0", 1.5, "柵欄升起到 0°")
     check_gate_smooth(sc, sc.link.lines[begin:], 90, 0, "柵欄升起")
-    sc.send("IR,X,0", settle=0.1)
 
 
 # ---------------------------------------------------------------- 情境
@@ -591,6 +683,112 @@ def scenario_demo3b(link):
     return sc
 
 
+OBST_EVT = r"^EVT,OBSTACLE,\d+$"
+CLEAR_EVT = r"^EVT,CLEAR,\d+$"
+
+
+def play_series(link, values, label):
+    """送完整個序列（每 50 ms 一筆），之後持續送最後一個值。"""
+    link.set_tof_series(values, label)
+    link.pump(len(values) * TOF_PERIOD + 0.1)
+
+
+def current_state(lines):
+    """最後一行 STATE 的狀態（Pico 每秒重送，最後一行即目前狀態）；沒有 STATE 行時為 None。"""
+    for _, line in reversed(lines):
+        if line.startswith("STATE,"):
+            return line[len("STATE,"):]
+    return None
+
+
+def phase_p5(sc, link):
+    """P5：讀值等於解除門檻減 1，1 s 內不解除。
+    前提是目前已受困（EMERGENCY）；否則「不解除」沒有意義（12/20 實機：沒有遲滯的韌體在 P4 已解除，
+    P5 因而誤判通過），此時記一項失敗並跳過。回傳前提是否成立。"""
+    st = current_state(link.lines)
+    if not sc.check(st == "EMERGENCY", f"P5 開始時狀態為 EMERGENCY（目前 {st or '未知'}）"):
+        return False
+    sc.set_mark()
+    link.set_tof(OBSTACLE_CLEAR_MM - 1)
+    link.pump(1.0)
+    sc.expect_count(CLEAR_EVT, 0, f"P5 讀值 {OBSTACLE_CLEAR_MM - 1}（解除門檻減 1，1 s）：不解除")
+    return True
+
+
+def scenario_demo2b(link):
+    sc = Scenario(link, "demo2b 受困判定的遲滯區間")
+    th, cl = OBSTACLE_THRESHOLD_MM, OBSTACLE_CLEAR_MM
+    series = {}
+    for name, (kind, mean, sigma, n, seed) in DEMO2B_SERIES.items():
+        s = noise_series(mean, sigma, n, seed)
+        bad = check_series(s, kind)
+        if not sc.check(not bad, f"{name} 讀值序列符合條件（平均 {mean}、σ {sigma}、{n} 筆、{kind}）"
+                        + (f"：{'；'.join(bad)}" if bad else "")):
+            return sc
+        series[name] = s
+    if not to_idle(sc):
+        return sc
+    begin = len(link.lines)
+    sc.send("IR,A,1")
+    sc.expect("STATE,WARNING", 0.5)
+    sc.send("IR,A,0")
+    sc.set_mark()
+    sc.expect("STATE,MONITOR", 3.8)
+    link.pump(0.8)  # 等柵欄放下
+
+    sc.set_mark()
+    link.set_tof(th)
+    link.pump(1.0)
+    sc.expect_count(OBST_EVT, 0, f"P1 未受困、讀值等於受困門檻 {th}（1 s）：不算受困（R3.1「小於」）")
+
+    sc.set_mark()
+    play_series(link, series["P2"], "P2")
+    sc.expect_count(OBST_EVT, 0, "P2 未受困、讀值在遲滯區間（平均 310，5 s）：不算受困")
+
+    sc.set_mark()
+    send_tof(link, 100)
+    sc.expect(OBST_EVT, 0.5, "P3 讀值 100：收到 EVT,OBSTACLE")
+    sc.expect("STATE,EMERGENCY", 0.5)
+    sc.expect("SIG,R", 0.5)
+    link.pump(0.2)
+
+    sc.set_mark()
+    play_series(link, series["P4"], "P4")
+    sc.expect_count(CLEAR_EVT, 0, "P4 已受困、讀值在受困門檻附近跳動（平均 305，10 s）：不解除")
+    sc.expect_absent("SIG,G", "P4 號誌維持紅燈")
+    states = sorted({line for _, line in sc.since_mark() if line.startswith("STATE,")})
+    sc.check(states == ["STATE,EMERGENCY"], f"P4 期間每秒重送的狀態都是 EMERGENCY（{states}）")
+
+    phase_p5(sc, link)
+
+    sc.set_mark()
+    link.set_tof_series(series["P6"], "P6")
+    sc.expect(CLEAR_EVT, 0.5, "P6 讀值約 500：第 3 筆後收到 EVT,CLEAR（R3.3）")
+    sc.expect("STATE,MONITOR", 0.5)
+    sc.expect("SIG,G", 0.5)
+    link.pump(max(0.0, len(series["P6"]) * TOF_PERIOD + 0.1 - (link.now() - sc.mark_t)))
+    sc.expect_count(CLEAR_EVT, 1, "P6 整段（10 s）EVT,CLEAR")
+    sc.expect_count(OBST_EVT, 0, "P6 解除後 EVT,OBSTACLE")
+    sc.expect_absent("SIG,R", "P6 解除後號誌沒有再轉紅")
+
+    sc.set_mark()
+    send_tof(link, 100)
+    sc.expect(OBST_EVT, 0.5, "P7 讀值 100：再次受困")
+    sc.expect("STATE,EMERGENCY", 0.5)
+    sc.set_mark()
+    send_tof(link, cl)
+    sc.expect(CLEAR_EVT, 0.5, f"P7 讀值等於解除門檻 {cl}：解除（R3.3「大於等於」）")
+    sc.expect("STATE,MONITOR", 0.5)
+
+    pass_train(sc)
+    lines = link.lines[begin:]
+    check_all_lines_valid(sc, lines)
+    sc.check(not any(l.startswith("LOG,FATAL") for _, l in lines), "沒有 LOG,FATAL")
+    drops = [int(m.group(1)) for _, l in lines for m in [re.search(r"obst_dropped=(\d+)", l)] if m]
+    sc.check(bool(drops) and drops[-1] == 0, f"LOG,alive 的 obst_dropped = 0（{drops or '沒有收到 LOG,alive'}）")
+    return sc
+
+
 def send_tof(link, mm):
     """改變持續送出的讀值，並等到送出第 3 筆（OBSTACLE_CONFIRM_N）。"""
     link.set_tof(mm)
@@ -726,10 +924,10 @@ def scenario_stuck(link):
     return sc
 
 
-SCENARIOS = {"ping": scenario_ping, "demo1": scenario_demo1, "demo2": scenario_demo2,
+SCENARIOS = {"ping": scenario_ping, "demo1": scenario_demo1, "demo2": scenario_demo2, "demo2b": scenario_demo2b,
              "demo3": scenario_demo3, "demo3b": scenario_demo3b, "demo3c": scenario_demo3c,
              "demo4": scenario_demo4, "stuck": scenario_stuck}
-ALL = ["ping", "demo1", "demo2", "demo3", "demo3b", "demo3c"]
+ALL = ["ping", "demo1", "demo2", "demo2b", "demo3", "demo3b", "demo3c"]
 LAST_ONLY = ("demo4", "stuck")  # 結束時 Pico 停在 FAILSAFE，之後的情境無法執行
 
 

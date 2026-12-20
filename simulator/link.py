@@ -285,6 +285,9 @@ class Link:
             self.connected = False
             self.transport.close()
 
+    def publish_tof(self) -> None:
+        """執行緒版直接在 TX 執行緒呼叫 tof_source，不需要主迴圈發布（介面與 link_proc.ProcessLink 一致）。"""
+
     # ---- TX ----
 
     def send(self, text: str) -> int | None:

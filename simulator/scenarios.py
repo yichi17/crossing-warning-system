@@ -79,11 +79,21 @@ def s_emergency_button(ctx) -> Script:
 
 
 def s_tof_fault(ctx) -> Script:
-    """4. ToF 故障：車頭過 A 光束後啟用 tof_silent；30 s 後或手動解除。"""
+    """4. ToF 故障：車頭過 A 光束後啟用 tof_silent；30 s 後或手動解除。
+    Pico 進入 FAILSAFE 後無法解除（號誌一直紅燈，列車不會再走）：列車停住 SCN_STOP_HOLD_S 後
+    移除列車並結束回合，不必等 SCN_TIMEOUT_S 逾時。"""
     ctx.world.spawn_train()
     yield from wait_until(ctx, lambda: ctx.irs.state["A"] == 1 or _train_gone(ctx))
     ctx.faults.set_tof_silent(True)
-    yield from wait_until(ctx, lambda: not ctx.faults.tof_silent, config.SCN_TOF_FAULT_S)
+    t0, stopped_at = ctx.now(), None
+    while ctx.faults.tof_silent and ctx.now() - t0 < config.SCN_TOF_FAULT_S:
+        tr = ctx.world.train
+        if ctx.pico.state == "FAILSAFE" and tr is not None and tr.v == 0:
+            if stopped_at is None:      # FAILSAFE 時號誌一直紅燈，停住後不會再開動
+                stopped_at = ctx.now()
+            if ctx.now() - stopped_at >= config.SCN_STOP_HOLD_S:
+                return                  # 回合結束時 cleanup() 會解除故障並移除列車
+        yield
     ctx.faults.set_tof_silent(False)
     yield from wait_until(ctx, lambda: _train_gone(ctx))
 
