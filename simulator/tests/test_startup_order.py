@@ -39,7 +39,11 @@ def test_link_starts_after_window_and_font(monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "argv", ["main.py", "--fake", "--run", "1"])
     monkeypatch.setattr(sim.config, "LOG_DIR", str(tmp_path))   # 紀錄檔寫到暫存目錄
     sim.main()
-    assert calls == ["set_mode", "font", "link.start", "run_scenarios"], calls
+    # 畫面有多種字級，字型載入不只一次；全部都要在 link.start 之前
+    start = calls.index("link.start")
+    assert calls[0] == "set_mode", calls
+    assert "font" in calls[:start] and "font" not in calls[start:], calls
+    assert calls[start:] == ["link.start", "run_scenarios"], calls
 
 
 class _StubQueue:

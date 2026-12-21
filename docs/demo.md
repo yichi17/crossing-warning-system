@@ -27,7 +27,7 @@ picotool load -f -x build/crossing.uf2
 python3 tools/demo_check.py --follow                 # 語音提示（情境 3 何時按按鈕、何時放開）
 cd simulator && .venv/bin/python main.py              # 模擬器視窗
 ```
-依序點選情境按鈕。每個情境跑完、列車消失後，再點下一個。**不要按「5 IR故障」和「全部」**：韌體不偵測紅外線故障（requirements.md Q4，已知限制），情境 5 時列車通過而柵欄不會放下；「全部」會依序跑到情境 5。
+接投影機時按 F 切換全螢幕。依序點選左側的情境按鈕，每個情境跑完、列車消失後，再點下一個。畫面上只有情境 1–4：韌體不偵測紅外線故障（requirements.md Q4，已知限制），情境 5 不放在畫面上。
 
 | 順序 | 情境 | 操作與應看到的結果 |
 | --- | --- | --- |
@@ -38,7 +38,7 @@ cd simulator && .venv/bin/python main.py              # 模擬器視窗
 | 4 | 4 ToF 故障 | 模擬器停止送 ToF：約 0.5 s 後進入 FAILSAFE，號誌紅、柵欄放下、蜂鳴器持續響。**一定放在最後** |
 
 - **FAILSAFE 只能重新開機解除**（R5.4）：情境 4 之後，或模擬器關閉超過 0.5 s 後，要先重新開機才能再 Demo。方式：`picotool reboot -f`，或**拔插 Pico 的 USB 線**（Pico 靠 USB 供電，外部 5 V 不用關）。模擬器的「重設」按鈕不會解除（requirements.md Q3）。重新開機後模擬器會自動重新連上序列埠，不用重開；MQTT 約 5～25 秒後恢復。
-- 模擬器畫面下方的快捷鍵：T 派車、C 放／收玩具車、R 重設、F1～F3 故障。F1（停送 ToF）同樣會進入 FAILSAFE。
+- 模擬器左下角的快捷鍵：T 派車、C 放／收玩具車、R 重設、F 全螢幕、D 除錯資訊。
 
 ## 4. Demo 後檢查紀錄
 ```sh

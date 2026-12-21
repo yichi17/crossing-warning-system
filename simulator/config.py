@@ -19,18 +19,17 @@ DROP_SHOW_N = 8               # 畫面顯示最近幾行 DROP
 PING_PENDING_MAX = 16         # 未收到 PONG 的 PING 最多保留幾筆
 LOG_DIR = "logs"
 
-# ---- 畫面 ----
-SCREEN_W, SCREEN_H = 1280, 720
+# ---- 畫面（只影響顯示，不影響模擬與時序）----
+# 以 1920×1080 繪製，視窗依螢幕大小等比例縮放（pygame.SCALED）；F 鍵切換全螢幕（接投影機時用）
+SCREEN_W, SCREEN_H = 1920, 1080
 FPS = 60
-VIEW_ORIGIN_PX = (150, 300)   # 世界座標 (0, 0) 在畫面上的位置；x=-500 對到左緣 10 px
-FONT_SIZE = 18
-LINE_H_PX = 23
-PANEL_TOP_PX = 460            # 資訊面板起點
-PANEL_COL2_PX = 700           # 面板右欄（DROP）起點
-BUTTON_ROWS_PX = (8, 46)      # 兩列按鈕的 y
-BUTTON_H_PX = 32
-BUTTON_PAD_PX = 10
-BUTTON_GAP_PX = 6
+HEADER_H_PX = 84              # 上方標題列高度
+SIDEBAR_W_PX = 340            # 左側操作欄寬度
+SCENE_BOTTOM_PX = 770         # 場景區下緣；其下為資訊卡
+VIEW_ORIGIN_PX = (380, 410)   # 世界座標 (0, 0) 在畫面上的位置；場景區約為 x = -85～3280 mm
+FONT_SIZES = {"xs": 18, "sm": 21, "md": 24, "lg": 30, "xl": 36}
+TIMELINE_KEEP = 50            # 事件時間軸保留筆數（畫面顯示放得下的最新幾筆）
+LINE_H_PX = 26                # 除錯資訊（D 鍵）行高
 
 # ---- 情境 ----
 SCN_CAR_DELAY_S = 0.5         # 情境 2：收到 GATE,90 後幾秒放入玩具車
@@ -42,7 +41,7 @@ SCN_GAP_S = 1.0               # 回合之間至少間隔
 SCN_REPEAT_MAX = 999
 
 # ---- 幾何 (mm) ----
-PX_PER_MM = 0.28
+PX_PER_MM = 0.47              # 只用於繪圖
 TRAIN_LENGTH = 600
 TRAIN_HALF_W = 60
 TRAIN_SPAWN_X = -500          # 車頭起點
@@ -82,6 +81,7 @@ MQTT_RECONNECT_MAX_S = 30
 
 # ---- 韌體假設（待與組員確認）----
 FW_T_WARN_PLUS_GATE_S = 5.0   # 韌體 t_warn + t_gate 暫估
+FW_OBSTACLE_THRESHOLD_MM = 300   # 只供畫面標示受困門檻；實際判定以 firmware/src/core/config.h 為準
 
 # ---- 假 Pico（fake_pico.py）----
 FAKE_TICK_S = 0.01            # 假 Pico 讀取逾時 = 內部 tick
