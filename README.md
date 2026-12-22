@@ -81,6 +81,14 @@ python3.12 -m venv .venv
 .venv/bin/python main.py --fake
 ```
 
+### 直接燒錄已編譯的韌體
+
+從 [Releases](https://github.com/yichi17/crossing-warning-system/releases/latest) 下載 `crossing-no-network.uf2`。此版本不含網路功能，不會上傳 MQTT 事件；需要 MQTT 時請依下一節自行編譯。
+
+```sh
+picotool load -f -x crossing-no-network.uf2
+```
+
 ### 編譯與燒錄韌體
 
 需要 CMake、ARM GCC 工具鏈、picotool、[Pico SDK](https://github.com/raspberrypi/pico-sdk) 2.2.0 與 [FreeRTOS-Kernel](https://github.com/raspberrypi/FreeRTOS-Kernel)（raspberrypi 版本，含 RP2350 port），並設定 `PICO_SDK_PATH` 與 `FREERTOS_KERNEL_PATH`。
