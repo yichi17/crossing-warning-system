@@ -40,7 +40,7 @@ def build_transport(spec: TransportSpec):
         return host, FakePico(pico)
     if spec.kind == "serial":
         return SerialTransport(spec.port), None
-    raise ValueError(f"未知的 TransportSpec.kind：{spec.kind}")
+    raise ValueError(f"unknown TransportSpec.kind: {spec.kind}")
 
 
 # ---------------------------------------------------------------- 子行程
@@ -229,7 +229,7 @@ class ProcessLink:
         p = self.proc
         if p is not None and not self._stopping and not p.is_alive():
             self.connected = False
-            self.last_error = f"連線子行程結束（exitcode={p.exitcode}）"
+            self.last_error = f"link process exited (exitcode={p.exitcode})"
 
 
 class ThreadedLink(Link):

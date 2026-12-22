@@ -37,24 +37,24 @@ UNKNOWN = "UNKNOWN"
 
 # 情境按鈕：(圓圈內文字, 標題, 說明)
 SCENARIO_UI = {
-    "1": ("1", "正常通過", "列車自動通過平交道"),
-    "2": ("2", "車輛受困（自動）", "柵欄放下後車輛開進平交道"),
-    "2m": ("2", "車輛受困（手動）", "用滑鼠把車輛拖進平交道"),
-    "3": ("3", "緊急按鈕", "按麵包板上的實體按鈕"),
-    "4": ("4", "ToF 感測器故障", "停止送出讀值 → 故障安全"),
-    "5": ("5", "紅外線故障", "A 光束一直顯示「通」"),
+    "1": ("1", "Normal crossing", "Train passes on its own"),
+    "2": ("2", "Trapped car (auto)", "Car enters the crossing"),
+    "2m": ("2", "Trapped car (drag)", "Drag the car yourself"),
+    "3": ("3", "Emergency button", "Press the real button"),
+    "4": ("4", "ToF sensor fault", "Readings stop → fail-safe"),
+    "5": ("5", "IR sensor fault", "Beam A stuck at clear"),
 }
 DEMO_KEYS = ("1", "2", "2m", "3", "4")     # 畫面上的情境按鈕（情境 5 為已知限制，Demo 不執行）
 # 事件時間軸：EVT 名稱 → (說明, 類別)
 EVT_TEXT = {
-    "IR_APPROACH": ("A 光束遮斷：列車接近", "info"),
-    "IR_ENTRY": ("E 光束遮斷：列車進入平交道", "info"),
-    "IR_EXIT": ("X 光束恢復：列車完全離開", "info"),
-    "OBSTACLE": ("ToF 偵測到受困車輛", "danger"),
-    "CLEAR": ("受困車輛已離開", "ok"),
-    "BUTTON": ("按下實體緊急按鈕", "danger"),
-    "BUTTON_LONG": ("長按 2 秒：解除緊急狀態", "ok"),
-    "FAULT": ("ToF 讀值逾時：判定感測器故障", "danger"),
+    "IR_APPROACH": ("Beam A blocked: train near", "info"),
+    "IR_ENTRY": ("Beam E blocked: train entering", "info"),
+    "IR_EXIT": ("Beam X clear: train has left", "info"),
+    "OBSTACLE": ("ToF detected a trapped car", "danger"),
+    "CLEAR": ("Trapped car has left", "ok"),
+    "BUTTON": ("Emergency button pressed", "danger"),
+    "BUTTON_LONG": ("Held for 2 s: emergency released", "ok"),
+    "FAULT": ("ToF timeout: sensor fault", "danger"),
 }
 STATE_KIND = {"IDLE": "ok", "WARNING": "warn", "MONITOR": "info", "CROSSING": "info",
               "EMERGENCY": "danger", "FAILSAFE": "danger"}
@@ -180,7 +180,7 @@ class App:
             return Button(title, lambda: self.run_scenarios([key]),
                           lambda: bool(self.runner.current and self.runner.current[0].key == key),
                           group="scenario", sub=sub, badge=badge)
-        return [scn(k) for k in DEMO_KEYS] + [Button("重設", self.reset, sub="停止情境、移除列車與車輛")]
+        return [scn(k) for k in DEMO_KEYS] + [Button("Reset", self.reset, sub="Stop and clear the scene")]
 
     # ---- 輸入 ----
 
@@ -250,21 +250,21 @@ class App:
         state, gate, sig = before
         p = self.pico
         if m.kind == "CONNECT":
-            self.note("Pico 已連線", "ok")
+            self.note("Pico connected", "ok")
         elif m.kind == "DISCONNECT":
-            self.note("Pico 連線中斷", "warn")
+            self.note("Pico disconnected", "warn")
         elif m.kind == "STATE" and p.state != state:
-            self.note(f"狀態 → {STATE_INFO.get(p.state, (p.state,))[0]}", STATE_KIND.get(p.state, "info"))
+            self.note(f"State → {STATE_INFO.get(p.state, (p.state,))[0]}", STATE_KIND.get(p.state, "info"))
         elif m.kind == "SIG" and p.sig != sig and sig != UNKNOWN:
             if p.sig == "R":
-                self.note("號誌轉紅：要求列車停車", "danger")
+                self.note("Signal red: train must stop", "danger")
             elif p.sig == "G":
-                self.note("號誌轉綠", "ok")
+                self.note("Signal green", "ok")
         elif m.kind == "GATE" and p.gate != gate and gate is not None:
             if p.gate == config.GATE_DOWN_DEG:
-                self.note("柵欄已放下", "info")
+                self.note("Gates closed", "info")
             elif p.gate == config.GATE_UP_DEG:
-                self.note("柵欄已升起", "ok")
+                self.note("Gates open", "ok")
         elif m.kind == "EVT" and m.args[0] in EVT_TEXT:
             self.note(*EVT_TEXT[m.args[0]])
 
@@ -275,16 +275,16 @@ class App:
             if cur is not None:
                 self._t_base = self.now()
                 s, i, n = cur
-                self.note(f"開始：情境 {SCENARIO_UI.get(s.key, (s.key,))[0]} "
-                          f"{self.scenario_title(s.key)}" + (f"（第 {i}/{n} 回）" if n > 1 else ""), "muted")
+                self.note(f"Start: {SCENARIO_UI.get(s.key, (s.key,))[0]} "
+                          f"{self.scenario_title(s.key)}" + (f" {i}/{n}" if n > 1 else ""), "muted")
         faults = tuple(self.faults.active())
         if faults != self._last_faults:
             added = [f for f in faults if f not in self._last_faults]
             if added:
-                names = {"tof_silent": "ToF 停止送值", "tof_stuck": "ToF 讀值卡住", "ir_stuck": "光束卡住"}
-                self.note("故障注入：" + "、".join(names.get(f.split("(")[0], f) for f in added), "warn")
+                names = {"tof_silent": "ToF readings stopped", "tof_stuck": "ToF reading stuck", "ir_stuck": "beam stuck"}
+                self.note("Fault: " + ", ".join(names.get(f.split("(")[0], f) for f in added), "warn")
             elif not faults:
-                self.note("故障注入解除", "muted")
+                self.note("Fault cleared", "muted")
             self._last_faults = faults
 
 
@@ -304,24 +304,24 @@ def make_link(fake: bool, port: str | None, log_path=None, threaded: bool = Fals
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--fake", action="store_true", help="接假 Pico（無硬體）")
+    ap.add_argument("--fake", action="store_true", help="use the built-in fake Pico (no hardware)")
     ap.add_argument("--threaded-link", action="store_true",
-                    help="連線改在主行程的執行緒執行（舊作法；pygame 佔住 GIL 時 TOF 會停頓，只供比較）")
-    ap.add_argument("--port", help="指定 COM port，不依 VID 自動尋找")
-    ap.add_argument("--repeat", type=int, default=1, help="每個情境自動重複次數 N")
-    ap.add_argument("--run", help=f"啟動後自動執行的情境，逗號分隔：{','.join(SCENARIOS)} 或 all")
-    ap.add_argument("--exit-when-done", action="store_true", help="--run 跑完後自動結束")
+                    help="run the link in a thread of the main process (for comparison only: TOF may stall while pygame holds the GIL)")
+    ap.add_argument("--port", help="serial port to use instead of searching by USB VID")
+    ap.add_argument("--repeat", type=int, default=1, help="number of rounds per scenario")
+    ap.add_argument("--run", help=f"scenarios to run at startup, comma-separated: {','.join(SCENARIOS)} or all")
+    ap.add_argument("--exit-when-done", action="store_true", help="quit when --run has finished")
     a = ap.parse_args()
     if a.fake and a.port:
-        ap.error("--fake 與 --port 不能同時使用")
+        ap.error("--fake and --port cannot be used together")
     run_keys = None
     if a.run:
         run_keys = AUTO_ALL if a.run == "all" else a.run.split(",")
         bad = [k for k in run_keys if k not in SCENARIOS]
         if bad:
-            ap.error(f"未知情境 {bad}；可用 {list(SCENARIOS)}")
+            ap.error(f"unknown scenario {bad}; choose from {list(SCENARIOS)}")
     for w in config.check():
-        print("[config 警告]", w)
+        print("[config warning]", w)
 
     link = make_link(a.fake, a.port, threaded=a.threaded_link)
     logger = link.logger
@@ -333,7 +333,7 @@ def main() -> None:
     # 以 1920×1080 繪製；SCALED 讓視窗可縮放、全螢幕（F 鍵）時等比例放大，滑鼠座標自動換算
     scr = pygame.display.set_mode((config.SCREEN_W, config.SCREEN_H), pygame.SCALED | pygame.RESIZABLE)
     fit_window()
-    pygame.display.set_caption("平交道安全警示系統 — 模擬器")
+    pygame.display.set_caption("Level Crossing Warning System — Simulator")
     # pygame 預設開啟文字輸入；開著中文輸入法時字母鍵會被輸入法吃掉、收不到 KEYDOWN。
     # 模擬器沒有文字輸入框，關掉文字輸入讓 T/C/R/F/D 直接當快捷鍵。
     pygame.key.stop_text_input()
@@ -364,8 +364,8 @@ def main() -> None:
         link.stop()
         logger.close()
         pygame.quit()
-    print(f"情境完成 {app.runner.completed}、中止 {app.runner.aborted}")
-    print(f"紀錄檔：{logger.path}")
+    print(f"Rounds completed: {app.runner.completed}, aborted: {app.runner.aborted}")
+    print(f"Log file: {logger.path}")
 
 
 if __name__ == "__main__":

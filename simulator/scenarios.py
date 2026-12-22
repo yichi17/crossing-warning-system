@@ -114,12 +114,12 @@ class Scenario:
 
 
 SCENARIOS: dict[str, Scenario] = {s.key: s for s in [
-    Scenario("1", "normal", "1 正常通過", s_normal),
-    Scenario("2", "trapped", "2 受困(自動)", s_trapped),
-    Scenario("2m", "trapped_manual", "2 受困(手動)", s_trapped_manual),
-    Scenario("3", "emergency_button", "3 緊急按鈕", s_emergency_button),
-    Scenario("4", "tof_fault", "4 ToF故障", s_tof_fault),
-    Scenario("5", "ir_fault", "5 IR故障", s_ir_fault),
+    Scenario("1", "normal", "1 Normal crossing", s_normal),
+    Scenario("2", "trapped", "2 Trapped car (auto)", s_trapped),
+    Scenario("2m", "trapped_manual", "2 Trapped car (drag)", s_trapped_manual),
+    Scenario("3", "emergency_button", "3 Emergency button", s_emergency_button),
+    Scenario("4", "tof_fault", "4 ToF sensor fault", s_tof_fault),
+    Scenario("5", "ir_fault", "5 IR sensor fault", s_ir_fault),
 ]}
 AUTO_ALL = ["1", "2", "3", "4", "5"]     # 「全部」按鈕：不需人工的情境
 
@@ -160,11 +160,11 @@ class ScenarioRunner:
 
     def status(self) -> str:
         if not self.busy or not self.current:
-            return f"待機（完成 {self.completed}、中止 {self.aborted}）"
+            return f"idle (completed {self.completed}, aborted {self.aborted})"
         s, i, n = self.current
         t = self.ctx.now() - self._t_phase
-        what = "等待 Pico 回 IDLE" if self._phase == "settle" else "執行中"
-        return f"{s.label}  第 {i}/{n} 回  {what} {t:.1f} s　剩 {len(self.plan)} 回"
+        what = "waiting for IDLE" if self._phase == "settle" else "running"
+        return f"{s.label}  round {i}/{n}  {what} {t:.1f} s  {len(self.plan)} left"
 
     # ---- 每幀 ----
 

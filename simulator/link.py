@@ -152,7 +152,7 @@ class SerialTransport(Transport):
     def open(self) -> None:
         port = self._port_override or find_pico_port()
         if port is None:
-            raise OSError(f"找不到 VID {config.PICO_VID:#06x} 的裝置")
+            raise OSError(f"no device with VID {config.PICO_VID:#06x}")
         self._ser = serial.Serial(port, config.SERIAL_BAUD,
                                   timeout=config.SERIAL_TIMEOUT_S,
                                   write_timeout=config.SERIAL_WRITE_TIMEOUT_S)
@@ -354,7 +354,7 @@ class Link:
                 if time.perf_counter() >= next_alive:
                     next_alive += config.ALIVE_CHECK_PERIOD_S
                     if not self.transport.alive():
-                        raise OSError("port 已不存在")
+                        raise OSError("port no longer exists")
             except OSError as e:     # SerialException 是 OSError 子類別
                 if not self._stop.is_set():
                     self._on_disconnect(e)

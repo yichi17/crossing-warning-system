@@ -101,14 +101,14 @@ def check() -> list[str]:
     warns = []
     warn_time = (CROSSING_X[0] - BEAMS["A"]) / V_CRUISE
     if warn_time <= FW_T_WARN_PLUS_GATE_S:
-        warns.append(f"預警時間 {warn_time:.2f} s <= 韌體 t_warn+t_gate {FW_T_WARN_PLUS_GATE_S} s")
+        warns.append(f"warning time {warn_time:.2f} s <= firmware t_warn+t_gate {FW_T_WARN_PLUS_GATE_S} s")
     brake = V_CRUISE ** 2 / (2 * A_BRAKE_MAX)
     if STOP_LINE_X - brake <= BEAMS["A"]:
-        warns.append(f"煞車距離 {brake:.0f} mm：須在車頭到 {STOP_LINE_X - brake:.0f} 前轉紅，"
-                     f"但 A 光束在 {BEAMS['A']}，來不及")
+        warns.append(f"braking distance {brake:.0f} mm: signal must turn red before x = {STOP_LINE_X - brake:.0f}, "
+                     f"but beam A is at {BEAMS['A']}, which is too late")
     step = V_CRUISE * DT_MAX
     if step >= TRAIN_LENGTH:
-        warns.append(f"每幀最大位移 {step:.0f} mm >= 車長 {TRAIN_LENGTH} mm，光束可能漏判")
+        warns.append(f"maximum step per frame {step:.0f} mm >= train length {TRAIN_LENGTH} mm, beams may be missed")
     return warns
 
 

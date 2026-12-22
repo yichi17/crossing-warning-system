@@ -109,17 +109,17 @@ GATE_YELLOW = (250, 204, 21)
 GATE_BLACK = (26, 26, 28)
 UNKNOWN_GRAY = (150, 155, 162)
 
-# 狀態：中文名稱、顏色、說明
+# 狀態：顯示名稱、顏色、說明
 STATE_INFO = {
-    "IDLE": ("閒置", OK, "沒有列車\n柵欄升起、警示關閉、號誌綠燈"),
-    "WARNING": ("警示中", WARN, "列車接近：警示燈交替閃爍、警鈴響\n3 秒後自動放下柵欄"),
-    "MONITOR": ("監測中", ACCENT, "柵欄已放下\nToF 持續偵測平交道上有沒有車輛受困"),
-    "CROSSING": ("列車通過", PURPLE, "列車正在通過平交道\n暫停受困偵測，避免誤判列車為車輛"),
-    "EMERGENCY": ("緊急", DANGER, "車輛受困或按下緊急按鈕\n號誌轉紅，要求列車在停車線前停車"),
-    "FAILSAFE": ("故障安全", (127, 29, 29), "感測器或程式失效：柵欄放下、號誌紅燈\n只能重新開機解除"),
-    "UNKNOWN": ("未連線", UNKNOWN_GRAY, "等待 Pico 回報狀態"),
+    "IDLE": ("Idle", OK, "No train nearby\nGates open, lights off, signal green"),
+    "WARNING": ("Warning", WARN, "Train approaching\nLights flash and the bell rings\nGates close after 3 s"),
+    "MONITOR": ("Monitoring", ACCENT, "Gates closed\nToF sensor checks for a trapped car"),
+    "CROSSING": ("Crossing", PURPLE, "Train is passing\nTrapped-car detection is paused so the train is not taken for a car"),
+    "EMERGENCY": ("Emergency", DANGER, "Car trapped or button pressed\nSignal red: train must stop"),
+    "FAILSAFE": ("Fail-safe", (127, 29, 29), "Sensor or software failure\nGates closed, signal red\nOnly a reboot clears it"),
+    "UNKNOWN": ("Offline", UNKNOWN_GRAY, "Waiting for the Pico to report"),
 }
-BEAM_INFO = {"A": "接近", "E": "進入", "X": "離開"}
+BEAM_INFO = {"A": "Near", "E": "Entry", "X": "Exit"}
 KIND_COLOR = {"ok": OK, "warn": WARN, "danger": DANGER, "info": ACCENT, "muted": TEXT3}
 
 # 背景的樹（mm）：避開軌道、道路、光束、警示燈與號誌
@@ -130,11 +130,11 @@ TREES = ((120, -430, 70), (560, -520, 55), (980, -440, 80), (1420, -500, 60),
 
 # ---------------------------------------------------------------- 視窗與字型
 
-FONT_NAMES = "microsoftjhenghei,microsoftyahei,stheitimedium,arialunicode,arial"
+FONT_NAMES = "segoeui,arial,helveticaneue"
 
 
 def load_fonts() -> dict[str, pygame.font.Font]:
-    """Windows：微軟正黑體；macOS：黑體（STHeiti）或 Arial Unicode（macOS 的 Arial 沒有中文字）。"""
+    """Windows：Segoe UI；macOS：Arial。畫面文字全為英文，不需要中文字型。"""
     return {k: pygame.font.SysFont(FONT_NAMES, size) for k, size in config.FONT_SIZES.items()}
 
 
@@ -209,15 +209,16 @@ class Renderer:
         return s + "…"
 
     def wrap(self, s: str, size: str, width: int) -> list[str]:
-        """中文逐字換行。"""
+        """以單字為單位換行。"""
         f, lines = self.f[size], []
         for para in s.split("\n"):
             cur = ""
-            for ch in para:
-                if f.size(cur + ch)[0] > width and cur:
+            for word in para.split():
+                joined = f"{cur} {word}" if cur else word
+                if cur and f.size(joined)[0] > width:
                     lines.append(cur)
-                    cur = ""
-                cur += ch
+                    joined = word
+                cur = joined
             lines.append(cur)
         return lines
 
@@ -282,13 +283,13 @@ class Renderer:
         for dx in (-5, 3):                                      # 雙黃線（平交道上不畫）
             bg.fill(ROAD_YELLOW, (mid + dx, 0, 3, t1 - 70))
             bg.fill(ROAD_YELLOW, (mid + dx, t2 + 70, 3, SCENE.h - t2 - 70))
-        # 汽車停止線與路面「停」字（靠右行駛：往下的車道在左、往上的車道在右）
+        # 汽車停止線與路面「STOP」字（靠右行駛：往下的車道在左、往上的車道在右）
         _, sy1 = L(0, -config.GATE_Y_OFFSET - 60)
         _, sy2 = L(0, config.GATE_Y_OFFSET + 60)
         bg.fill(ROAD_WHITE, (r1 + 10, sy1 - 4, mid - r1 - 14, 8))
         bg.fill(ROAD_WHITE, (mid + 6, sy2 - 4, r2 - mid - 16, 8))
-        self.text(bg, "停", "lg", ROAD_WHITE, ((r1 + mid) // 2, sy1 - 44), "center")
-        self.text(bg, "停", "lg", ROAD_WHITE, ((mid + r2) // 2, sy2 + 44), "center")
+        self.text(bg, "STOP", "xs", ROAD_WHITE, ((r1 + mid) // 2, sy1 - 44), "center")
+        self.text(bg, "STOP", "xs", ROAD_WHITE, ((mid + r2) // 2, sy2 + 44), "center")
 
         # 平交道鋪面（混凝土版）與黃色網狀線
         cross = pygame.Rect(r1 + 2, t1, r2 - r1 - 4, t2 - t1)
@@ -324,9 +325,9 @@ class Renderer:
         # 列車停車線
         sx, _ = L(config.STOP_LINE_X, 0)
         bg.fill(WHITE, (sx - 4, k1, 8, k2 - k1))
-        self.tag(bg, "列車停車線", (sx, k1 - 26), TEXT)
+        self.tag(bg, "Train stop line", (sx, k1 - 26), TEXT)
         # 行進方向
-        self.tag(bg, "列車行進方向  →", (110, k1 - 26), TEXT2)
+        self.tag(bg, "Train direction  →", (110, k1 - 26), TEXT2)
         return bg
 
     # ---- 主繪圖 ----
@@ -405,7 +406,7 @@ class Renderer:
         tp = px(xs, ys)
         pygame.draw.rect(scr, HOUSING, (tp[0] - 14, tp[1] - 11, 28, 20), border_radius=4)
         pygame.draw.circle(scr, cone, (tp[0], tp[1] + 4), 5)
-        self.tag(scr, "ToF 測距", (tp[0], tp[1] - 34), TEXT)
+        self.tag(scr, "ToF sensor", (tp[0], tp[1] - 34), TEXT)
 
         self.draw_pico_outputs(scr, app.pico)
         self.draw_hint(scr, app)
@@ -481,11 +482,11 @@ class Renderer:
         pygame.draw.rect(scr, TRAIN_EDGE, r, 2, **rad)
         if train is not None:
             if train.braking and train.v > 0:
-                s, col = f"煞車中  {train.v:.0f} mm/s", DANGER
+                s, col = f"Braking  {train.v:.0f} mm/s", DANGER
             elif train.v == 0:
-                s, col = "已停車", DANGER
+                s, col = "Stopped", DANGER
             else:
-                s, col = f"列車  {train.v:.0f} mm/s", TEXT
+                s, col = f"Train  {train.v:.0f} mm/s", TEXT
             # 標籤放在車尾後方的軌道上（平交道附近標示很多，放上方會互相遮住）；車尾還沒進畫面時放車身上方
             tw = self.f["sm"].size(s)[0] + 18
             if r.x - 20 - tw > SCENE.x + 8:
@@ -519,7 +520,7 @@ class Renderer:
             pygame.draw.rect(scr, ACCENT, r.inflate(10, 10), 3, border_radius=14)
         cur = app.runner.current
         if dragging or hover or (cur and cur[0].key == "2m") or not app.runner.busy:
-            self.tag(scr, "車輛（可用滑鼠拖曳）", (r.centerx, r.bottom + 26), TEXT)
+            self.tag(scr, "Car (drag to move)", (r.centerx, r.bottom + 26), TEXT)
 
     def draw_pico_outputs(self, scr, p) -> None:
         """柵欄、警示燈、號誌：只依 Pico 回傳值；未知時畫灰色。"""
@@ -549,9 +550,9 @@ class Renderer:
             pygame.draw.rect(scr, (98, 104, 114), (a[0] - 16, a[1] - 16, 32, 32), 2, border_radius=6)
             pygame.draw.circle(scr, (170, 176, 186), a, 6)
         s = px(config.CROSSING_X[1], config.GATE_Y_OFFSET)
-        self.tag(scr, "柵欄", (s[0] + 106, s[1]), TEXT)
+        self.tag(scr, "Gate", (s[0] + 106, s[1]), TEXT)
 
-        # 警示燈（黑底板 + 兩顆紅燈 + 停看聽）
+        # 警示燈（黑底板 + 兩顆紅燈 + STOP 牌）
         (l1, ly), (l2, _) = px(*config.LAMP_POS[0]), px(*config.LAMP_POS[1])
         rr = 13
         board = pygame.Rect(l1 - rr - 12, ly - rr - 10, l2 - l1 + 2 * rr + 24, 2 * rr + 20)
@@ -575,8 +576,8 @@ class Renderer:
         plate.midbottom = (board.centerx, board.y - 6)
         pygame.draw.rect(scr, WHITE, plate, border_radius=5)
         pygame.draw.rect(scr, DANGER, plate, 2, border_radius=5)
-        self.text(scr, "停看聽", "xs", DANGER, plate.center, "center")
-        self.tag(scr, "警示燈", (board.x - 48, ly), TEXT)
+        self.text(scr, "STOP", "xs", DANGER, plate.center, "center")
+        self.tag(scr, "Warning lights", (board.x - 76, ly), TEXT)
 
         # 列車號誌（上紅下綠）
         gx, gy = px(*config.SIGNAL_POS)
@@ -595,7 +596,7 @@ class Renderer:
                     pygame.draw.circle(scr, WHITE, (gx - 3, y - 3), 3)
             else:
                 pygame.draw.circle(scr, UNKNOWN_GRAY, (gx, y), 11)
-        self.tag(scr, "列車號誌", (gx, gy + 80), TEXT)
+        self.tag(scr, "Train signal", (gx, gy + 80), TEXT)
 
     def draw_hint(self, scr, app) -> None:
         s, kind = hint(app)
@@ -617,15 +618,15 @@ class Renderer:
     def draw_header(self, scr, app) -> None:
         hh = config.HEADER_H_PX
         scr.fill(HEADER, (0, 0, W, hh))
-        self.text(scr, "平交道安全警示系統", "xl", WHITE, (28, 10))
-        self.text(scr, "Pico 2 W + FreeRTOS 混合模擬 · 列車與感測器由電腦模擬，判斷與控制都在 Pico 上執行",
+        self.text(scr, "Level Crossing Warning System", "xl", WHITE, (28, 10))
+        self.text(scr, "Pico 2 W + FreeRTOS · Simulated train and sensors, decisions made on the Pico",
                   "xs", HEADER_SUB, (30, 54))
         lk = app.link
         if lk.connected:
             rtt = "" if lk.last_rtt_ms is None else f"   RTT {lk.last_rtt_ms:.1f} ms"
-            s, col = f"Pico 已連線  {lk.port_name}{rtt}", OK
+            s, col = f"Pico connected  {lk.port_name}{rtt}", OK
         else:
-            s, col = f"等待 Pico 連線…（第 {lk.connect_attempts} 次）", WARN
+            s, col = f"Waiting for Pico… (attempt {lk.connect_attempts})", WARN
         w = self.f["sm"].size(s)[0] + 52
         r = pygame.Rect(W - 28 - w, 20, w, 44)
         pygame.draw.rect(scr, (32, 46, 70), r, border_radius=22)
@@ -634,9 +635,9 @@ class Renderer:
         cur = app.runner.current
         if app.runner.busy and cur:
             sc, i, n = cur
-            t = f"執行中：情境 {app.scenario_badge(sc.key)}  {app.scenario_title(sc.key)}"
+            t = f"Running: scenario {app.scenario_badge(sc.key)}  {app.scenario_title(sc.key)}"
             if n > 1:
-                t += f"   第 {i}/{n} 回"
+                t += f"   round {i}/{n}"
             w2 = self.f["sm"].size(t)[0] + 40
             r2 = pygame.Rect(r.x - 14 - w2, 20, w2, 44)
             pygame.draw.rect(scr, ACCENT, r2, border_radius=22)
@@ -648,7 +649,7 @@ class Renderer:
         sw, top = config.SIDEBAR_W_PX, config.HEADER_H_PX
         scr.fill(CARD, (0, top, sw, H - top))
         scr.fill(BORDER, (sw - 1, top, 1, H - top))
-        self.text(scr, "Demo 情境", "md", TEXT, (SIDE_X + 2, top + 22))
+        self.text(scr, "Demo scenarios", "md", TEXT, (SIDE_X + 2, top + 22))
         mouse = pygame.mouse.get_pos()
         for b in app.buttons:
             if b.rect is None:
@@ -658,10 +659,10 @@ class Renderer:
         y = max(b.rect.bottom for b in app.buttons if b.rect) + 30
         scr.fill(BORDER, (SIDE_X, y - 14, SIDE_W, 1))
         # 圖例
-        self.text(scr, "畫面說明", "sm", TEXT2, (SIDE_X + 2, y))
+        self.text(scr, "Legend", "sm", TEXT2, (SIDE_X + 2, y))
         y += 34
-        for col, head, body in ((TRAIN_STRIPE, "模擬器產生", "列車、車輛、感測器讀值"),
-                                (DANGER, "Pico 決定", "柵欄、警示燈、號誌\n（與麵包板上的實體元件同步）")):
+        for col, head, body in ((TRAIN_STRIPE, "Simulated on this computer", "Train, car, sensor readings"),
+                                (DANGER, "Controlled by the Pico", "Gates, warning lights, signal\n(in sync with the breadboard)")):
             pygame.draw.circle(scr, col, (SIDE_X + 9, y + 12), 7)
             self.text(scr, head, "sm", TEXT, (SIDE_X + 24, y))
             y += 28
@@ -672,12 +673,12 @@ class Renderer:
         # 快捷鍵
         y += 6
         scr.fill(BORDER, (SIDE_X, y - 14, SIDE_W, 1))
-        self.text(scr, "快捷鍵", "sm", TEXT2, (SIDE_X + 2, y))
+        self.text(scr, "Shortcuts", "sm", TEXT2, (SIDE_X + 2, y))
         y += 36
-        keys = (("T", "派出列車", 0, 0), ("C", "放／收車輛", 0, 1), ("D", "除錯資訊", 0, 2),
-                ("R", "重設", 1, 0), ("F", "全螢幕", 1, 1))
+        keys = (("T", "Send train", 0, 0), ("C", "Car on/off", 0, 1), ("D", "Debug info", 0, 2),
+                ("R", "Reset", 1, 0), ("F", "Fullscreen", 1, 1))
         for k, s, col, row in keys:
-            cap = pygame.Rect(SIDE_X + 2 + col * 168, y + row * 38, 32, 30)
+            cap = pygame.Rect(SIDE_X + 2 + col * 160, y + row * 38, 32, 30)
             pygame.draw.rect(scr, (241, 245, 249), cap, border_radius=6)
             pygame.draw.rect(scr, BORDER, cap, 1, border_radius=6)
             pygame.draw.line(scr, BORDER, (cap.x + 3, cap.bottom), (cap.right - 4, cap.bottom), 2)
@@ -728,12 +729,12 @@ class Renderer:
         self.draw_timeline_card(scr, pygame.Rect(x3, y, W - 14 - x3, h), app)
 
     def draw_state_card(self, scr, r, app) -> None:
-        self.card(scr, r, "Pico 狀態機")
+        self.card(scr, r, "Pico state machine")
         st = app.pico.state
         name, col, desc = STATE_INFO.get(st, (st, UNKNOWN_GRAY, ""))
         b = pygame.Rect(r.x + 22, r.y + 48, 176, 96)
         pygame.draw.rect(scr, col, b, border_radius=14)
-        self.text(scr, name, "xl", WHITE, (b.centerx, b.centery - 12), "center")
+        self.text(scr, name, "lg", WHITE, (b.centerx, b.centery - 12), "center")
         self.text(scr, st, "xs", (255, 255, 255), (b.centerx, b.centery + 26), "center")
         y = b.y + 6
         for line in self.wrap(desc, "sm", r.right - 22 - (b.right + 18))[:3]:
@@ -759,11 +760,11 @@ class Renderer:
         _arrow(scr, (e.centerx + 10, e.y - 2), (m.centerx + 10, m.bottom + 2), TEXT3)
         c = pos["CROSSING"]                                  # 列車離開 → 閒置
         _arrow(scr, (c.centerx, c.bottom + 2), (c.centerx, y2 - 2), TEXT3)
-        self.text(scr, "回到閒置", "xs", TEXT3, (c.centerx, y2 + h // 2), "center")
+        self.text(scr, "Back to idle", "xs", TEXT3, (c.centerx, y2 + h // 2), "center")
         for s, rr in pos.items():
             name, col, _ = STATE_INFO[s]
             if s == "FAILSAFE":
-                name += "（任何狀態皆可能）"
+                name += " (from any state)"
             cur = s == st
             pygame.draw.rect(scr, col if cur else (241, 245, 249), rr, border_radius=15)
             if not cur:
@@ -771,7 +772,7 @@ class Renderer:
             self.text(scr, name, "xs", WHITE if cur else TEXT2, rr.center, "center")
 
     def draw_io_card(self, scr, r, app) -> None:
-        self.card(scr, r, "感測器輸入 → Pico 輸出")
+        self.card(scr, r, "Sensor inputs → Pico outputs")
         x = r.x + 22
         iw = r.w - 44
         w = (iw - 2 * 10) // 3
@@ -780,15 +781,15 @@ class Renderer:
             col = BEAM_BLOCKED if blocked else BEAM_CLEAR
             rr = pygame.Rect(x + i * (w + 10), r.y + 48, w, 36)
             pygame.draw.rect(scr, col, rr, border_radius=10)
-            self.text(scr, f"{bid} {BEAM_INFO[bid]}  {'遮斷' if blocked else '通'}", "xs", WHITE, rr.center, "center")
+            self.text(scr, f"{bid} {BEAM_INFO[bid]} {'blocked' if blocked else 'clear'}", "xs", WHITE, rr.center, "center")
         # ToF
         tof = app.tof
         y = r.y + 98
-        self.text(scr, "ToF 距離", "sm", TEXT, (x, y))
+        self.text(scr, "ToF distance", "sm", TEXT, (x, y))
         if tof.sent is None:
-            s, col = "停止送出", DANGER
+            s, col = "Not sending", DANGER
         elif tof.sent >= config.TOF_MAX:
-            s, col = "無目標", TEXT2
+            s, col = "No target", TEXT2
         else:
             s, col = f"{tof.sent} mm", DANGER if tof.sent < config.FW_OBSTACLE_THRESHOLD_MM else TEXT
         self.text(scr, s, "sm", col, (r.right - 22, y), "topright")
@@ -801,28 +802,28 @@ class Renderer:
                              border_radius=5)
         tx = bar.x + round(bar.w * config.FW_OBSTACLE_THRESHOLD_MM / full)
         pygame.draw.line(scr, DANGER, (tx, bar.y - 4), (tx, bar.bottom + 4), 3)
-        self.text(scr, f"低於 {config.FW_OBSTACLE_THRESHOLD_MM} mm 連續 3 筆 → 判定車輛受困", "xs", TEXT3,
+        self.text(scr, f"3 readings in a row below {config.FW_OBSTACLE_THRESHOLD_MM} mm → car trapped", "xs", TEXT3,
                   (x, bar.bottom + 8))
         # 輸出
         y = bar.bottom + 44
         scr.fill(BORDER, (r.x + 16, y - 10, r.w - 32, 1))
         p = app.pico
         if p.gate is None:
-            gs, gc = "未知", TEXT3
+            gs, gc = "Unknown", TEXT3
         elif p.gate == config.GATE_DOWN_DEG:
-            gs, gc = f"放下（{p.gate}°）", DANGER
+            gs, gc = f"Closed ({p.gate}°)", DANGER
         elif p.gate == config.GATE_UP_DEG:
-            gs, gc = f"升起（{p.gate}°）", OK
+            gs, gc = f"Open ({p.gate}°)", OK
         else:
-            gs, gc = f"移動中（{p.gate}°）", WARN
+            gs, gc = f"Moving ({p.gate}°)", WARN
         if p.lamp is None:
-            ls, lc = "未知", TEXT3
+            ls, lc = "Unknown", TEXT3
         elif any(p.lamp):
-            ls, lc = "交替閃爍", DANGER
+            ls, lc = "Flashing", DANGER
         else:
-            ls, lc = "關閉", TEXT2
-        ss, sc = {"R": ("紅燈（列車停車）", DANGER), "G": ("綠燈", OK), "OFF": ("熄滅", TEXT2)}.get(p.sig, ("未知", TEXT3))
-        rows = (("柵欄", gs, gc), ("警示燈", ls, lc), ("列車號誌", ss, sc))
+            ls, lc = "Off", TEXT2
+        ss, sc = {"R": ("Red (train must stop)", DANGER), "G": ("Green", OK), "OFF": ("Off", TEXT2)}.get(p.sig, ("Unknown", TEXT3))
+        rows = (("Gates", gs, gc), ("Warning lights", ls, lc), ("Train signal", ss, sc))
         step = (r.bottom - 12 - y) // 3
         for i, (k, v, c) in enumerate(rows):
             yy = y + i * step
@@ -831,7 +832,7 @@ class Renderer:
             self.text(scr, v, "sm", c, (r.right - 22, yy), "topright")
 
     def draw_timeline_card(self, scr, r, app) -> None:
-        self.card(scr, r, "事件時間軸（最新在上）")
+        self.card(scr, r, "Event timeline (newest first)")
         y = r.y + 50
         step = 30
         n = (r.bottom - 10 - y) // step
@@ -846,7 +847,7 @@ class Renderer:
             self.text(scr, f"{t:5.1f} s", "xs", TEXT3, (r.x + 46, yy + 2))
             self.text(scr, self.fit(s, "sm", r.w - 140), "sm", TEXT if i else col, (r.x + 118, yy))
         if not items:
-            self.text(scr, "尚無事件：點左側的情境開始", "sm", TEXT3, (r.x + 22, y))
+            self.text(scr, "No events yet: click a scenario on the left", "sm", TEXT3, (r.x + 22, y))
 
     # ---- 除錯資訊（D 鍵）----
 
@@ -855,18 +856,18 @@ class Renderer:
         rtt = "—" if lk.last_rtt_ms is None else f"{lk.last_rtt_ms:.2f} ms"
         off = "—" if lk.last_offset_us is None else f"{lk.last_offset_us / 1000:+.1f} ms"
         tof_true = "—" if app.tof.true is None else round(app.tof.true)
-        tof_sent = "不送" if app.tof.sent is None else app.tof.sent
+        tof_sent = "not sending" if app.tof.sent is None else app.tof.sent
         lines = [
-            f"連線: {'OK' if lk.connected else '未連線'}  port: {lk.port_name}  RTT: {rtt}  時鐘偏移: {off}  "
+            f"Link: {'OK' if lk.connected else 'offline'}  port: {lk.port_name}  RTT: {rtt}  clock offset: {off}  "
             f"{'' if lk.connected else (lk.last_error or '')}",
             f"STATE: {p.state}   GATE: {p.gate}   LAMP: {p.lamp}   SIG: {p.sig}",
             f"TX: {lk.tx_count}   RX: {lk.rx_count}   DROP: {lk.drop_count}",
-            f"ToF 真值: {tof_true}   送出: {tof_sent}",
-            f"故障: {', '.join(app.faults.active()) or '無'}",
-            f"情境: {app.runner.status()}",
-            "列車: " + ("無" if tr is None else
-                       f"x_head={tr.x_head:.0f} mm  v={tr.v:.0f} mm/s{'  煞車中' if tr.braking else ''}"),
-            f"最近 DROP（{config.DROP_SHOW_N} 行）:",
+            f"ToF true: {tof_true}   sent: {tof_sent}",
+            f"Faults: {', '.join(app.faults.active()) or 'none'}",
+            f"Scenario: {app.runner.status()}",
+            "Train: " + ("none" if tr is None else
+                       f"x_head={tr.x_head:.0f} mm  v={tr.v:.0f} mm/s{'  braking' if tr.braking else ''}"),
+            f"Last DROP lines (up to {config.DROP_SHOW_N}):",
         ] + [f"  {s[:110]}" for s in list(lk.drops)]
         h = 20 + len(lines) * config.LINE_H_PX
         box = pygame.Surface((SCENE.w - 32, h), pygame.SRCALPHA)
@@ -898,32 +899,32 @@ def hint(app) -> tuple[str, str]:
     """場景上方的操作提示。"""
     st = app.pico.state
     if not app.link.connected:
-        return "等待 Pico 連線：請確認 USB 已接上", "warn"
+        return "Waiting for the Pico: check that the USB cable is connected", "warn"
     if st == "FAILSAFE":
-        return "故障安全：Pico 需要重新開機才能解除（picotool reboot -f）", "danger"
+        return "Fail-safe: reboot the Pico to clear it (picotool reboot -f)", "danger"
     cur = app.runner.current
     key = cur[0].key if (cur and app.runner.busy) else None
     if key == "3":
         if st == "EMERGENCY":
-            return "緊急中：再按一次實體按鈕並按住 2 秒即可解除", "danger"
-        return "列車接近時，請按麵包板上的實體緊急按鈕", "info"
+            return "Emergency: press the button again and hold it for 2 s to release", "danger"
+        return "When the train approaches, press the emergency button on the breadboard", "info"
     if key == "2m":
         if st == "EMERGENCY":
-            return "偵測到受困：把車輛拖回路邊，號誌就會轉綠", "danger"
-        return "用滑鼠把車輛拖到平交道中央", "info"
+            return "Trapped car detected: drag the car off the crossing to turn the signal green", "danger"
+        return "Drag the car to the middle of the crossing", "info"
     if st == "EMERGENCY":
-        return "偵測到危險：號誌轉紅，列車在停車線前停車", "danger"
+        return "Danger detected: signal is red, the train must stop before the line", "danger"
     if key == "4":
-        return "模擬 ToF 感測器停止回報：超過 0.5 秒 Pico 就進入故障安全", "warn"
+        return "ToF sensor stops reporting: the Pico enters fail-safe after 0.5 s", "warn"
     if key == "5":
-        return "模擬 A 光束故障：光束一直顯示「通」", "warn"
+        return "Beam A fault: the beam always reads clear", "warn"
     if key == "2":
-        return "柵欄放下後，車輛會自動開進平交道", "info"
+        return "The car drives onto the crossing after the gates close", "info"
     if key == "1":
-        return "列車自動行駛：注意警示燈、柵欄與號誌的變化", "info"
+        return "The train runs on its own: watch the lights, gates and signal", "info"
     if app.runner.busy:
-        return "等待 Pico 回到閒置狀態…", "muted"
-    return "點左側的情境開始 Demo，或按 T 派出一列列車", "muted"
+        return "Waiting for the Pico to return to idle…", "muted"
+    return "Click a scenario on the left to start, or press T to send a train", "muted"
 
 
 def _glow(color, radius: int) -> pygame.Surface:
