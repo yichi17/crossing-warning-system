@@ -238,7 +238,7 @@ def test_p8_child_death_is_reported(plink):
     lk.proc.join(2)
     _pump_tof(lk, 0.5)
     assert lk.connected is False
-    assert "子行程" in (lk.last_error or "")
+    assert "link process exited" in (lk.last_error or "")
 
 
 # ---------------------------------------------------------------- P9 實際的序列埠路徑（pty）

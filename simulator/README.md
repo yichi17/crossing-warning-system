@@ -39,12 +39,14 @@ defaults write org.python.python NSAppSleepDisabled -bool YES    # 關閉 Python
 
 ## 操作
 
-- 左側按鈕：Demo 情境 1–4（情境 2 有自動與手動兩版）與「重設」。情境 5（紅外線故障）為已知限制，只能以 `--run 5` 執行。
+畫面與 `main.py` 的指令說明、訊息皆為英文。
+
+- 左側按鈕：Demo 情境 1–4（情境 2 有自動 auto 與手動拖曳 drag 兩版）與 Reset（重設）。情境 5（紅外線故障）為已知限制，只能以 `--run 5` 執行。
 - 滑鼠左鍵拖曳玩具車。
 - 快捷鍵：T 派出列車、C 放出或收回玩具車、R 重設、F 全螢幕、D 除錯資訊。
 - 下方資訊卡顯示 Pico 狀態、感測器輸入、Pico 輸出與事件時間軸。
 - 沒接 Pico 或拔掉 USB 時，程式照常執行並每 0.5 秒重試；插回後自動恢復，並重送目前遮斷中的光束。
-- 「重設」只移除畫面上的列車與玩具車，不會重設 Pico 的狀態。
+- Reset 只移除畫面上的列車與玩具車，不會重設 Pico 的狀態。
 
 ## 紀錄檔
 
@@ -90,10 +92,10 @@ New-NetFirewallRule -DisplayName "Mosquitto 1883" -Direction Inbound -Protocol T
 
 | 現象 | 原因與處理 |
 | --- | --- |
-| 一直顯示未連線 | 序列埠被其他程式占用、USB 線只能充電，或 USB VID 不同（以 `--port` 指定） |
+| 一直顯示 Offline（未連線） | 序列埠被其他程式占用、USB 線只能充電，或 USB VID 不同（以 `--port` 指定） |
 | 已連線但柵欄、燈號是灰色 | 沒有收到 `GATE`、`LAMP`、`SIG`；按 D 查看最近被丟棄的行 |
 | 受困時列車沒有停下 | `SIG,R` 晚於 `IR,A,1` 後 4.37 s，列車已停不下來 |
-| 按「重設」後柵欄仍然放下 | 正常：Pico 的狀態由韌體決定。`FAILSAFE` 須重新開機解除 |
+| 按 Reset 後柵欄仍然放下 | 正常：Pico 的狀態由韌體決定。`FAILSAFE` 須重新開機解除 |
 | `mqtt_logger.py` 收不到訊息 | Mosquitto 只聽 localhost，或防火牆擋住 1883 |
 
 ## 檔案

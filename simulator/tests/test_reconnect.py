@@ -106,7 +106,7 @@ def test_no_device_keeps_retrying(tmp_path, monkeypatch):
     lk = Link(SerialTransport(), logger, tof_source=lambda: config.TOF_MAX)
     lk.start()
     time.sleep(1.3)
-    assert lk.connect_attempts >= 2 and not lk.connected and "找不到" in lk.last_error
+    assert lk.connect_attempts >= 2 and not lk.connected and "no device" in lk.last_error
     lk.stop()
     logger.close()
     kinds = {r["kind"] for r in csv.DictReader(open(tmp_path / "x.csv", encoding="ascii"))}
