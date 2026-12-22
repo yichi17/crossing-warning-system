@@ -3,7 +3,7 @@
  *
  * 開機順序（design.md 第 3 節）：判斷是否為 watchdog 重新開機 → stdio → 輸出層 → 狀態機與 tasks
  * → SafetyTask → CommTask → 排程器。
- * HeartbeatTask 初始化 CYW43 後通知 CommTask（T13），保留板載 LED 1 Hz 閃爍，
+ * HeartbeatTask 初始化 CYW43 後通知 CommTask，保留板載 LED 1 Hz 閃爍，
  * 每 10 秒以 LOG 回報執行狀態、開機原因、遺失的事件數與 MQTT 連線狀態。
  */
 #include <stdbool.h>
@@ -43,7 +43,7 @@ static void heartbeat_task(void *arg)
             vTaskDelay(pdMS_TO_TICKS(1000));
         }
     }
-    comm_cyw43_ready(); /* T13：CommTask 開始連 Wi-Fi */
+    comm_cyw43_ready(); /* CommTask 開始連 Wi-Fi */
 
     bool       led_on  = false;
     uint32_t   seconds = 0;

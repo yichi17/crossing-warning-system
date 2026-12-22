@@ -1,7 +1,7 @@
 """serial_scenario.py 不需實機部分的單元測試（只用標準函式庫）：
 python3 -m unittest tools/test_serial_scenario.py
 
-demo2b（12/20，遲滯區間的實機驗證）用固定種子的雜訊讀值；這裡確認：
+demo2b（遲滯區間的實機驗證）用固定種子的雜訊讀值；這裡確認：
   - 序列可重現、符合模擬器的雜訊模型；
   - 實際使用的序列「能區分有／沒有遲滯的韌體」（以和韌體相同邏輯的參考模型驗證）；
   - Link 依序送出序列、Scenario.expect_count 計數正確。
@@ -277,7 +277,7 @@ class TestPhaseP5(unittest.TestCase):
         self.assertIn(str(ss.OBSTACLE_CLEAR_MM - 1), sc.results[1][1])
 
     def test_not_emergency_fails_and_skips_319(self):
-        """12/20 實機（沒有遲滯的韌體）：P4 結束時已經是 MONITOR，319 不解除的檢查沒有意義。"""
+        """沒有遲滯的韌體：P4 結束時已經是 MONITOR，319 不解除的檢查沒有意義。"""
         ok, sc, link = self.run_p5(["STATE,EMERGENCY", "SIG,R", "EVT,CLEAR,1", "STATE,MONITOR", "SIG,G"])
         self.assertFalse(ok)
         self.assertEqual(len(sc.results), 1)

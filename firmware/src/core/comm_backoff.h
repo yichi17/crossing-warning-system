@@ -1,5 +1,5 @@
 /*
- * comm_backoff.h — Wi-Fi／MQTT 連線失敗後的重試間隔（T13，R6.3）
+ * comm_backoff.h — Wi-Fi／MQTT 連線失敗後的重試間隔（R6.3）
  *
  * reset 後第一次 next 回傳 COMM_RETRY_MIN_MS，之後每次加倍，最多 COMM_RETRY_MAX_MS；
  * 連上後呼叫 reset。純 C（N1）。

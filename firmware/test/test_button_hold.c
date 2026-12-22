@@ -1,4 +1,4 @@
-/* button_hold 單元測試 — T6a：緊急按鈕長按偵測（R4.4） */
+/* button_hold 單元測試 — 緊急按鈕長按偵測（R4.4） */
 #include "unity.h"
 
 #include "button_hold.h"

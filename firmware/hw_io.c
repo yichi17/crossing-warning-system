@@ -12,7 +12,7 @@
 
 static uint servo_slice;
 static hw_button_cb_t button_cb = NULL;
-// 按鈕去彈跳：任何邊緣都重新計時，電位穩定 BUTTON_STABLE_MS 後才判斷（12/10 接線測試後改寫）
+// 按鈕去彈跳：任何邊緣都重新計時，電位穩定 BUTTON_STABLE_MS 後才判斷
 #define BUTTON_STABLE_MS  20
 static volatile alarm_id_t button_alarm = 0;     // 0 = 沒有等待中的計時器
 static volatile bool button_pressed = false;     // 最後一次「穩定」的狀態
@@ -99,7 +99,7 @@ void hw_button_init(hw_button_cb_t cb) {
                                        true, button_isr);
 }
 
-// T6a（黃羿齊 12/17 新增）：回傳 button_settled() 更新的穩定狀態，供長按偵測輪詢
+// 回傳 button_settled() 更新的穩定狀態，供長按偵測輪詢
 bool hw_button_is_pressed(void) {
     return button_pressed;
 }

@@ -1,4 +1,4 @@
-/* crossing_fsm 單元測試 — T3：骨架、IDLE → WARNING（R1.1）、watchdog 重開機進入 FAILSAFE（R5.3） */
+/* crossing_fsm 單元測試 — 初始化、IDLE → WARNING（R1.1）、watchdog 重開機進入 FAILSAFE（R5.3） */
 #include "unity.h"
 
 #include "config.h"
@@ -98,7 +98,7 @@ static void test_idle_approach_enters_warning(void)
     TEST_ASSERT_EQUAL_INT(ST_WARNING, out.new_state);
     TEST_ASSERT_TRUE(out.set_alarm);
     TEST_ASSERT_TRUE(out.alarm_on);
-    TEST_ASSERT_FALSE(out.set_gate);           /* 柵欄 3 秒後才放下（T4） */
+    TEST_ASSERT_FALSE(out.set_gate);           /* 柵欄 3 秒後才放下（見 B 節） */
     TEST_ASSERT_FALSE(out.set_signal);
     TEST_ASSERT_FALSE(out.set_obstacle_check);
 }
@@ -123,7 +123,7 @@ static void test_warning_ignores_repeated_approach(void)
     assert_no_actions();
 }
 
-/* 7. IDLE 忽略轉移表未列出的事件（EV_BUTTON、EV_FAULT 會轉移，見 T6 測試） */
+/* 7. IDLE 忽略轉移表未列出的事件（EV_BUTTON、EV_FAULT 會轉移，見 D 節） */
 static void test_idle_ignores_unlisted_events(void)
 {
     const event_type_t ignored[] = {EV_IR_ENTRY, EV_IR_EXIT, EV_OBSTACLE, EV_CLEAR, EV_TOF_SAMPLE};
@@ -145,7 +145,7 @@ static void test_handle_event_clears_stale_out(void)
     assert_no_actions();
 }
 
-/* 9. watchdog 重開機後的 FAILSAFE 收到 EV_IR_APPROACH 仍為 FAILSAFE（R5.4；全部事件見 T6-9） */
+/* 9. watchdog 重開機後的 FAILSAFE 收到 EV_IR_APPROACH 仍為 FAILSAFE（R5.4；全部事件見 D-9） */
 static void test_failsafe_ignores_approach(void)
 {
     fsm_actions_t init_out;
@@ -176,7 +176,7 @@ static void test_state_name_invalid_is_unknown(void)
     TEST_ASSERT_EQUAL_STRING("UNKNOWN", name);
 }
 
-/* ===== T4：警示計時 WARNING → MONITOR（R2.1） ===== */
+/* ===== B：警示計時 WARNING → MONITOR（R2.1） ===== */
 
 #define D ((uint32_t)WARNING_DELAY_MS)
 
@@ -202,7 +202,7 @@ static void assert_entered_monitor(void)
     TEST_ASSERT_FALSE_MESSAGE(out.set_signal, "號誌不應改變");
 }
 
-/* T4-1. 時間未到不轉移 */
+/* B-1. 時間未到不轉移 */
 static void test_tick_before_delay_stays_warning(void)
 {
     enter_warning(1000);
@@ -211,7 +211,7 @@ static void test_tick_before_delay_stays_warning(void)
     assert_no_actions();
 }
 
-/* T4-2. 邊界：剛好達到 WARNING_DELAY_MS 即轉移，柵欄放下、受困偵測開 */
+/* B-2. 邊界：剛好達到 WARNING_DELAY_MS 即轉移，柵欄放下、受困偵測開 */
 static void test_tick_at_delay_enters_monitor(void)
 {
     enter_warning(1000);
@@ -219,7 +219,7 @@ static void test_tick_at_delay_enters_monitor(void)
     assert_entered_monitor();
 }
 
-/* T4-3. tick 晚到仍會轉移 */
+/* B-3. tick 晚到仍會轉移 */
 static void test_late_tick_still_enters_monitor(void)
 {
     enter_warning(1000);
@@ -227,7 +227,7 @@ static void test_late_tick_still_enters_monitor(void)
     assert_entered_monitor();
 }
 
-/* T4-4. 進入 MONITOR 後再 tick，不重複下令 */
+/* B-4. 進入 MONITOR 後再 tick，不重複下令 */
 static void test_tick_in_monitor_does_nothing(void)
 {
     enter_warning(1000);
@@ -238,7 +238,7 @@ static void test_tick_in_monitor_does_nothing(void)
     assert_no_actions();
 }
 
-/* T4-5. 每 20 ms tick 一次：只轉移一次，且發生在第一個達到 DELAY 的 tick */
+/* B-5. 每 20 ms tick 一次：只轉移一次，且發生在第一個達到 DELAY 的 tick */
 static void test_periodic_ticks_transition_once(void)
 {
     const uint32_t start = 1000;
@@ -256,7 +256,7 @@ static void test_periodic_ticks_transition_once(void)
     TEST_ASSERT_EQUAL_UINT32(start + D, at); /* D 為 20 的倍數，剛好落在某個 tick */
 }
 
-/* T4-6. IDLE 時 tick 沒有任何動作 */
+/* B-6. IDLE 時 tick 沒有任何動作 */
 static void test_tick_in_idle_does_nothing(void)
 {
     fsm_tick(&f, 1000000, &out);
@@ -264,7 +264,7 @@ static void test_tick_in_idle_does_nothing(void)
     assert_no_actions();
 }
 
-/* T4-7. FAILSAFE 時 tick 沒有任何動作 */
+/* B-7. FAILSAFE 時 tick 沒有任何動作 */
 static void test_tick_in_failsafe_does_nothing(void)
 {
     fsm_actions_t init_out;
@@ -274,14 +274,14 @@ static void test_tick_in_failsafe_does_nothing(void)
     assert_no_actions();
 }
 
-/* T4-8. tick 先清除 out 中上一次留下的值 */
+/* B-8. tick 先清除 out 中上一次留下的值 */
 static void test_tick_clears_stale_out(void)
 {
     fsm_tick(&f, 0, &out); /* IDLE，不會轉移 */
     assert_no_actions();
 }
 
-/* T4-9. uint32_t 溢位：跨過歸零仍正確 */
+/* B-9. uint32_t 溢位：跨過歸零仍正確 */
 static void test_tick_wraparound(void)
 {
     const uint32_t start = 0xFFFFFFFFu - 999u; /* 歸零前 1000 ms */
@@ -292,7 +292,7 @@ static void test_tick_wraparound(void)
     assert_entered_monitor();
 }
 
-/* T4-10. now 早於 warn_start_ms：不轉移（不提早放下柵欄） */
+/* B-10. now 早於 warn_start_ms：不轉移（不提早放下柵欄） */
 static void test_tick_with_earlier_now_stays_warning(void)
 {
     enter_warning(5000);
@@ -301,7 +301,7 @@ static void test_tick_with_earlier_now_stays_warning(void)
     assert_no_actions();
 }
 
-/* T4-11. 與 T3 結合：WARNING 期間重複的 EV_IR_APPROACH 不延後柵欄放下 */
+/* B-11. WARNING 期間重複的 EV_IR_APPROACH 不延後柵欄放下 */
 static void test_repeated_approach_does_not_delay_gate(void)
 {
     enter_warning(1000);
@@ -311,7 +311,7 @@ static void test_repeated_approach_does_not_delay_gate(void)
     assert_entered_monitor();
 }
 
-/* ===== T5：主要轉移（R2.2、R2.4、R3.2、R3.3、R3.5、R3.6） ===== */
+/* ===== C：主要轉移（R2.2、R2.4、R3.2、R3.3、R3.5、R3.6） ===== */
 
 /* 處理一個事件；處理前先把 out 填上舊值，確認 out 只反映這次的動作 */
 static void send(event_type_t type)
@@ -352,7 +352,7 @@ static void assert_state_changed_to(fsm_state_t s)
     TEST_ASSERT_EQUAL_INT(s, out.new_state);
 }
 
-/* T5-1. MONITOR + EV_OBSTACLE → EMERGENCY：只設號誌紅，受困偵測維持開啟（R3.2） */
+/* C-1. MONITOR + EV_OBSTACLE → EMERGENCY：只設號誌紅，受困偵測維持開啟（R3.2） */
 static void test_monitor_obstacle_enters_emergency(void)
 {
     reach_monitor();
@@ -366,7 +366,7 @@ static void test_monitor_obstacle_enters_emergency(void)
     TEST_ASSERT_FALSE(f.emergency_by_button);
 }
 
-/* T5-2. MONITOR + EV_IR_ENTRY → CROSSING：只關受困偵測（R3.5） */
+/* C-2. MONITOR + EV_IR_ENTRY → CROSSING：只關受困偵測（R3.5） */
 static void test_monitor_entry_enters_crossing(void)
 {
     reach_monitor();
@@ -379,7 +379,7 @@ static void test_monitor_entry_enters_crossing(void)
     TEST_ASSERT_FALSE(out.set_signal);
 }
 
-/* T5-3. EMERGENCY（受困觸發）+ EV_CLEAR → MONITOR：只設號誌綠（R3.3） */
+/* C-3. EMERGENCY（受困觸發）+ EV_CLEAR → MONITOR：只設號誌綠（R3.3） */
 static void test_emergency_clear_returns_to_monitor(void)
 {
     reach_emergency();
@@ -392,7 +392,7 @@ static void test_emergency_clear_returns_to_monitor(void)
     TEST_ASSERT_FALSE(out.set_obstacle_check);
 }
 
-/* T5-4. 按鈕觸發的 EMERGENCY 不因 EV_CLEAR 解除（R4.2；按鈕事件本身屬 T6） */
+/* C-4. 按鈕觸發的 EMERGENCY 不因 EV_CLEAR 解除（R4.2；按鈕事件本身見 D 節） */
 static void test_button_emergency_ignores_clear(void)
 {
     reach_emergency();
@@ -402,7 +402,7 @@ static void test_button_emergency_ignores_clear(void)
     assert_no_actions();
 }
 
-/* T5-5. CROSSING + EV_IR_EXIT → IDLE：柵欄升起、警示關、號誌綠（R2.2） */
+/* C-5. CROSSING + EV_IR_EXIT → IDLE：柵欄升起、警示關、號誌綠（R2.2） */
 static void test_crossing_exit_returns_to_idle(void)
 {
     reach_crossing();
@@ -417,7 +417,7 @@ static void test_crossing_exit_returns_to_idle(void)
     TEST_ASSERT_FALSE(out.set_obstacle_check);
 }
 
-/* T5-6. Q5：WARNING + EV_IR_ENTRY → CROSSING，柵欄立即放下；之後 tick 不再轉移（R2.4） */
+/* C-6. WARNING + EV_IR_ENTRY → CROSSING，柵欄立即放下；之後 tick 不再轉移（R2.4） */
 static void test_warning_entry_enters_crossing(void)
 {
     enter_warning(1000);
@@ -435,7 +435,7 @@ static void test_warning_entry_enters_crossing(void)
     assert_no_actions();
 }
 
-/* T5-7. Q2：EMERGENCY + EV_IR_ENTRY → CROSSING：柵欄放下、警示開、受困偵測關、號誌維持紅（R3.6） */
+/* C-7. EMERGENCY + EV_IR_ENTRY → CROSSING：柵欄放下、警示開、受困偵測關、號誌維持紅（R3.6） */
 static void test_emergency_entry_enters_crossing(void)
 {
     reach_emergency();
@@ -452,7 +452,7 @@ static void test_emergency_entry_enters_crossing(void)
     TEST_ASSERT_FALSE(f.emergency_by_button);
 }
 
-/* T5-8. Q2 路徑之後列車離開：號誌轉回綠燈（R2.2） */
+/* C-8. 列車於 EMERGENCY 進入之後列車離開：號誌轉回綠燈（R2.2） */
 static void test_exit_after_emergency_entry_restores_green(void)
 {
     reach_emergency();
@@ -463,7 +463,7 @@ static void test_exit_after_emergency_entry_restores_green(void)
     TEST_ASSERT_EQUAL_INT(HW_SIG_GREEN, out.signal);
 }
 
-/* T5-9. MONITOR／EMERGENCY／CROSSING 忽略轉移表未列出的事件（EV_BUTTON、EV_FAULT 會轉移，見 T6 測試） */
+/* C-9. MONITOR／EMERGENCY／CROSSING 忽略轉移表未列出的事件（EV_BUTTON、EV_FAULT 會轉移，見 D 節） */
 static void test_unlisted_events_ignored_in_main_states(void)
 {
     const struct {
@@ -507,7 +507,7 @@ static void run_steps(const step_t *steps, int n)
     }
 }
 
-/* T5-10. Demo 1 正常通過：IDLE → WARNING → MONITOR → CROSSING → IDLE */
+/* C-10. Demo 1 正常通過：IDLE → WARNING → MONITOR → CROSSING → IDLE */
 static void test_scenario_normal_pass(void)
 {
     const step_t steps[] = {
@@ -521,7 +521,7 @@ static void test_scenario_normal_pass(void)
     run_steps(steps, (int)(sizeof steps / sizeof steps[0]));
 }
 
-/* T5-11. Demo 2 車輛受困：… MONITOR → EMERGENCY → MONITOR → CROSSING → IDLE */
+/* C-11. Demo 2 車輛受困：… MONITOR → EMERGENCY → MONITOR → CROSSING → IDLE */
 static void test_scenario_vehicle_trapped(void)
 {
     const step_t trapped[] = {
@@ -536,7 +536,7 @@ static void test_scenario_vehicle_trapped(void)
     run_steps(trapped, (int)(sizeof trapped / sizeof trapped[0]));
 }
 
-/* ===== T6：緊急按鈕（R4.1～R4.3）與故障（R5.1、R5.4） ===== */
+/* ===== D：緊急按鈕（R4.1～R4.3）與故障（R5.1、R5.4） ===== */
 
 static void reach_idle(void)
 {
@@ -601,7 +601,7 @@ static void assert_failsafe_outputs(void)
     TEST_ASSERT_FALSE(out.obstacle_check_on);
 }
 
-/* T6-1. IDLE + EV_BUTTON → EMERGENCY（R4.1） */
+/* D-1. IDLE + EV_BUTTON → EMERGENCY（R4.1） */
 static void test_idle_button_enters_emergency(void)
 {
     reach_idle();
@@ -609,7 +609,7 @@ static void test_idle_button_enters_emergency(void)
     assert_button_emergency_outputs();
 }
 
-/* T6-2. WARNING + EV_BUTTON → EMERGENCY，柵欄立即放下；之後 tick 超過警示時間也不轉移（R4.1） */
+/* D-2. WARNING + EV_BUTTON → EMERGENCY，柵欄立即放下；之後 tick 超過警示時間也不轉移（R4.1） */
 static void test_warning_button_enters_emergency(void)
 {
     reach_warning();
@@ -622,7 +622,7 @@ static void test_warning_button_enters_emergency(void)
     assert_no_actions();
 }
 
-/* T6-3. MONITOR + EV_BUTTON → EMERGENCY；受困偵測維持開啟（不下令關閉）（R4.1） */
+/* D-3. MONITOR + EV_BUTTON → EMERGENCY；受困偵測維持開啟（不下令關閉）（R4.1） */
 static void test_monitor_button_enters_emergency(void)
 {
     reach_monitor();
@@ -630,7 +630,7 @@ static void test_monitor_button_enters_emergency(void)
     assert_button_emergency_outputs();
 }
 
-/* T6-4. CROSSING + EV_BUTTON → EMERGENCY（R4.1） */
+/* D-4. CROSSING + EV_BUTTON → EMERGENCY（R4.1） */
 static void test_crossing_button_enters_emergency(void)
 {
     reach_crossing();
@@ -638,7 +638,7 @@ static void test_crossing_button_enters_emergency(void)
     assert_button_emergency_outputs();
 }
 
-/* T6-5. 受困觸發的 EMERGENCY + EV_BUTTON → 只標記為按鈕觸發，之後 EV_CLEAR 不解除（R4.3、R4.2） */
+/* D-5. 受困觸發的 EMERGENCY + EV_BUTTON → 只標記為按鈕觸發，之後 EV_CLEAR 不解除（R4.3、R4.2） */
 static void test_obstacle_emergency_button_marks_by_button(void)
 {
     reach_emergency();
@@ -653,7 +653,7 @@ static void test_obstacle_emergency_button_marks_by_button(void)
     assert_no_actions();
 }
 
-/* T6-6. 按鈕觸發的 EMERGENCY 再按一次：什麼都不做（R4.3） */
+/* D-6. 按鈕觸發的 EMERGENCY 再按一次：什麼都不做（R4.3） */
 static void test_button_emergency_repeated_button_no_action(void)
 {
     reach_button_emergency();
@@ -663,7 +663,7 @@ static void test_button_emergency_repeated_button_no_action(void)
     assert_no_actions();
 }
 
-/* T6-7. 以真正的按鈕事件進入 EMERGENCY，列車進入 → CROSSING，旗標清除（R3.6） */
+/* D-7. 以真正的按鈕事件進入 EMERGENCY，列車進入 → CROSSING，旗標清除（R3.6） */
 static void test_button_emergency_entry_enters_crossing(void)
 {
     reach_button_emergency();
@@ -673,7 +673,7 @@ static void test_button_emergency_entry_enters_crossing(void)
     TEST_ASSERT_FALSE_MESSAGE(out.set_signal, "號誌須維持紅燈直到列車離開");
 }
 
-/* T6-8. 五種非 FAILSAFE 狀態收到 EV_FAULT → FAILSAFE，四項輸出全部重新下令（R5.1） */
+/* D-8. 五種非 FAILSAFE 狀態收到 EV_FAULT → FAILSAFE，四項輸出全部重新下令（R5.1） */
 static void test_fault_enters_failsafe_from_every_state(void)
 {
     void (*const reach[])(void) = {reach_idle, reach_warning, reach_monitor, reach_emergency,
@@ -687,7 +687,7 @@ static void test_fault_enters_failsafe_from_every_state(void)
     }
 }
 
-/* T6-9. FAILSAFE 忽略全部 9 種事件（watchdog 重開機與執行中故障兩種進入方式）（R5.4） */
+/* D-9. FAILSAFE 忽略全部 9 種事件（watchdog 重開機與執行中故障兩種進入方式）（R5.4） */
 static void test_failsafe_ignores_all_events(void)
 {
     void (*const reach[])(void) = {reach_failsafe_by_watchdog, reach_failsafe_by_fault};
@@ -705,7 +705,7 @@ static void test_failsafe_ignores_all_events(void)
     }
 }
 
-/* T6-10. WARNING 中故障進入 FAILSAFE，之後 tick 超過警示時間仍為 FAILSAFE（R5.4） */
+/* D-10. WARNING 中故障進入 FAILSAFE，之後 tick 超過警示時間仍為 FAILSAFE（R5.4） */
 static void test_fault_in_warning_then_tick_stays_failsafe(void)
 {
     reach_warning();
@@ -717,7 +717,7 @@ static void test_fault_in_warning_then_tick_stays_failsafe(void)
     assert_no_actions();
 }
 
-/* ===== T6a：按鈕觸發的緊急狀態以長按解除（R4.4、R4.5；Q1 於 12/17 決定） ===== */
+/* ===== E：按鈕觸發的緊急狀態以長按解除（R4.4、R4.5） ===== */
 
 /* 再按一次按鈕（R4.3：不輸出動作），再送出長按事件 */
 static void release_by_long_press(void)
@@ -759,7 +759,7 @@ static void assert_released_to(fsm_state_t s)
     }
 }
 
-/* T6a-1. 觸發緊急的那次按壓按住滿 2 秒：不解除、不輸出動作（R4.4） */
+/* E-1. 觸發緊急的那次按壓按住滿 2 秒：不解除、不輸出動作（R4.4） */
 static void test_triggering_press_long_does_not_release(void)
 {
     reach_button_emergency();
@@ -769,7 +769,7 @@ static void test_triggering_press_long_does_not_release(void)
     assert_no_actions();
 }
 
-/* T6a-2. IDLE 按下（沒有列車）→ 再按一次並長按 → IDLE：柵欄升起、警示關、號誌綠（R4.5） */
+/* E-2. IDLE 按下（沒有列車）→ 再按一次並長按 → IDLE：柵欄升起、警示關、號誌綠（R4.5） */
 static void test_release_from_idle_returns_to_idle(void)
 {
     reach_button_emergency();
@@ -777,7 +777,7 @@ static void test_release_from_idle_returns_to_idle(void)
     assert_released_to(ST_IDLE);
 }
 
-/* T6a-3. WARNING 按下（列車接近中）→ 解除 → MONITOR；之後列車進入、離開回到 IDLE（R4.5） */
+/* E-3. WARNING 按下（列車接近中）→ 解除 → MONITOR；之後列車進入、離開回到 IDLE（R4.5） */
 static void test_release_from_warning_goes_to_monitor(void)
 {
     reach_warning();
@@ -790,7 +790,7 @@ static void test_release_from_warning_goes_to_monitor(void)
     TEST_ASSERT_EQUAL_INT(ST_IDLE, f.state);
 }
 
-/* T6a-4. MONITOR 按下（列車接近中）→ 解除 → MONITOR（R4.5） */
+/* E-4. MONITOR 按下（列車接近中）→ 解除 → MONITOR（R4.5） */
 static void test_release_from_monitor_goes_to_monitor(void)
 {
     reach_monitor();
@@ -799,7 +799,7 @@ static void test_release_from_monitor_goes_to_monitor(void)
     assert_released_to(ST_MONITOR);
 }
 
-/* T6a-5. CROSSING 按下、列車尚未離開 → 解除 → CROSSING；列車離開後回到 IDLE（R4.5） */
+/* E-5. CROSSING 按下、列車尚未離開 → 解除 → CROSSING；列車離開後回到 IDLE（R4.5） */
 static void test_release_from_crossing_goes_to_crossing(void)
 {
     reach_crossing();
@@ -811,7 +811,7 @@ static void test_release_from_crossing_goes_to_crossing(void)
     TEST_ASSERT_EQUAL_INT(GATE_UP_DEG, out.gate_deg);
 }
 
-/* T6a-6. IDLE 按下後列車才接近：EMERGENCY 中的 EV_IR_APPROACH 不輸出動作，但解除時改去 MONITOR（R4.5） */
+/* E-6. IDLE 按下後列車才接近：EMERGENCY 中的 EV_IR_APPROACH 不輸出動作，但解除時改去 MONITOR（R4.5） */
 static void test_approach_during_emergency_changes_release_target(void)
 {
     reach_button_emergency();
@@ -822,7 +822,7 @@ static void test_approach_during_emergency_changes_release_target(void)
     assert_released_to(ST_MONITOR);
 }
 
-/* T6a-7. 受困觸發的 EMERGENCY：第一次按壓只標記（R4.3），它的長按不解除；
+/* E-7. 受困觸發的 EMERGENCY：第一次按壓只標記（R4.3），它的長按不解除；
  * 再按一次並長按 → MONITOR，受困偵測重新開啟（車仍在時會再次判定受困） */
 static void test_obstacle_emergency_needs_second_press(void)
 {
@@ -835,7 +835,7 @@ static void test_obstacle_emergency_needs_second_press(void)
     assert_released_to(ST_MONITOR);
 }
 
-/* T6a-8. 受困觸發的 EMERGENCY 直接收到長按事件：忽略；之前某次按鈕緊急留下的就緒狀態不沿用 */
+/* E-8. 受困觸發的 EMERGENCY 直接收到長按事件：忽略；之前某次按鈕緊急留下的就緒狀態不沿用 */
 static void test_obstacle_emergency_ignores_long_press(void)
 {
     reach_button_emergency();
@@ -852,7 +852,7 @@ static void test_obstacle_emergency_ignores_long_press(void)
     assert_no_actions();
 }
 
-/* T6a-9. 經 R3.6 離開後再由按鈕進入 EMERGENCY：就緒狀態已清除，觸發的那次長按不解除 */
+/* E-9. 經 R3.6 離開後再由按鈕進入 EMERGENCY：就緒狀態已清除，觸發的那次長按不解除 */
 static void test_armed_cleared_after_entry(void)
 {
     reach_button_emergency();
@@ -867,7 +867,7 @@ static void test_armed_cleared_after_entry(void)
     assert_no_actions();
 }
 
-/* T6a-10. 解除後再按下按鈕：重新進入 EMERGENCY，觸發的那次長按不解除 */
+/* E-10. 解除後再按下按鈕：重新進入 EMERGENCY，觸發的那次長按不解除 */
 static void test_armed_cleared_after_release(void)
 {
     reach_button_emergency();
@@ -880,7 +880,7 @@ static void test_armed_cleared_after_release(void)
     assert_no_actions();
 }
 
-/* T6a-11. 非 EMERGENCY 狀態忽略長按事件（FAILSAFE 見 T6-9） */
+/* E-11. 非 EMERGENCY 狀態忽略長按事件（FAILSAFE 見 D-9） */
 static void test_long_press_ignored_outside_emergency(void)
 {
     void (*const reach[])(void) = {reach_idle, reach_warning, reach_monitor, reach_crossing};
@@ -893,9 +893,9 @@ static void test_long_press_ignored_outside_emergency(void)
     }
 }
 
-/* T6-11. Demo 3 緊急按鈕：IDLE → WARNING → 按鈕 → EMERGENCY。列車停下不進入平交道時，
+/* D-11. Demo 3 緊急按鈕：IDLE → WARNING → 按鈕 → EMERGENCY。列車停下不進入平交道時，
  * EV_CLEAR、tick、觸發緊急的那次按壓長按都不會解除；再按一次並長按 → MONITOR（列車接近中），
- * 列車進入、離開後回到 IDLE（T6a 改寫：Q1 決定前停在 EMERGENCY） */
+ * 列車進入、離開後回到 IDLE */
 static void test_scenario_emergency_button(void)
 {
     const step_t steps[] = {
@@ -912,8 +912,8 @@ static void test_scenario_emergency_button(void)
     run_steps(steps, (int)(sizeof steps / sizeof steps[0]));
 }
 
-/* T6-12. CROSSING 中按下按鈕 → EMERGENCY；列車離開的 EV_IR_EXIT 不解除、不輸出動作，
- * 但記錄列車已離開，長按解除後回到 IDLE、柵欄升起（T6a 改寫：Q1 決定前柵欄永遠不升起） */
+/* D-12. CROSSING 中按下按鈕 → EMERGENCY；列車離開的 EV_IR_EXIT 不解除、不輸出動作，
+ * 但記錄列車已離開，長按解除後回到 IDLE、柵欄升起 */
 static void test_button_in_crossing_exit_then_release_to_idle(void)
 {
     reach_crossing();
@@ -926,7 +926,7 @@ static void test_button_in_crossing_exit_then_release_to_idle(void)
     assert_released_to(ST_IDLE);
 }
 
-/* T6-13. Demo 4 感測器故障：… MONITOR → EV_FAULT → FAILSAFE，之後列車與按鈕事件全部被忽略 */
+/* D-13. Demo 4 感測器故障：… MONITOR → EV_FAULT → FAILSAFE，之後列車與按鈕事件全部被忽略 */
 static void test_scenario_sensor_fault(void)
 {
     const step_t steps[] = {
@@ -941,9 +941,9 @@ static void test_scenario_sensor_fault(void)
     run_steps(steps, (int)(sizeof steps / sizeof steps[0]));
 }
 
-/* ===== T10：事件名稱（輸出層的 EVT 訊息使用） ===== */
+/* ===== F：事件名稱（輸出層的 EVT 訊息使用） ===== */
 
-/* T10-1. 9 種事件名稱為去掉 EV_ 前綴，與 docs/protocol.md 的 EVT 一致；不合法的值回 UNKNOWN */
+/* F-1. 9 種事件名稱為去掉 EV_ 前綴，與 docs/protocol.md 的 EVT 一致；不合法的值回 UNKNOWN */
 static void test_event_names_match_protocol(void)
 {
     TEST_ASSERT_EQUAL_STRING("IR_APPROACH", fsm_event_name(EV_IR_APPROACH));
@@ -954,7 +954,7 @@ static void test_event_names_match_protocol(void)
     TEST_ASSERT_EQUAL_STRING("CLEAR", fsm_event_name(EV_CLEAR));
     TEST_ASSERT_EQUAL_STRING("BUTTON", fsm_event_name(EV_BUTTON));
     TEST_ASSERT_EQUAL_STRING("FAULT", fsm_event_name(EV_FAULT));
-    TEST_ASSERT_EQUAL_STRING("BUTTON_LONG", fsm_event_name(EV_BUTTON_LONG)); /* T6a */
+    TEST_ASSERT_EQUAL_STRING("BUTTON_LONG", fsm_event_name(EV_BUTTON_LONG));
     TEST_ASSERT_EQUAL_STRING("UNKNOWN", fsm_event_name((event_type_t)99));
 }
 
@@ -972,7 +972,7 @@ int main(void)
     RUN_TEST(test_failsafe_ignores_approach);
     RUN_TEST(test_state_names_match_protocol);
     RUN_TEST(test_state_name_invalid_is_unknown);
-    /* T4 */
+    /* B */
     RUN_TEST(test_tick_before_delay_stays_warning);
     RUN_TEST(test_tick_at_delay_enters_monitor);
     RUN_TEST(test_late_tick_still_enters_monitor);
@@ -984,7 +984,7 @@ int main(void)
     RUN_TEST(test_tick_wraparound);
     RUN_TEST(test_tick_with_earlier_now_stays_warning);
     RUN_TEST(test_repeated_approach_does_not_delay_gate);
-    /* T5 */
+    /* C */
     RUN_TEST(test_monitor_obstacle_enters_emergency);
     RUN_TEST(test_monitor_entry_enters_crossing);
     RUN_TEST(test_emergency_clear_returns_to_monitor);
@@ -996,7 +996,7 @@ int main(void)
     RUN_TEST(test_unlisted_events_ignored_in_main_states);
     RUN_TEST(test_scenario_normal_pass);
     RUN_TEST(test_scenario_vehicle_trapped);
-    /* T6 */
+    /* D */
     RUN_TEST(test_idle_button_enters_emergency);
     RUN_TEST(test_warning_button_enters_emergency);
     RUN_TEST(test_monitor_button_enters_emergency);
@@ -1010,7 +1010,7 @@ int main(void)
     RUN_TEST(test_scenario_emergency_button);
     RUN_TEST(test_button_in_crossing_exit_then_release_to_idle);
     RUN_TEST(test_scenario_sensor_fault);
-    /* T6a */
+    /* E */
     RUN_TEST(test_triggering_press_long_does_not_release);
     RUN_TEST(test_release_from_idle_returns_to_idle);
     RUN_TEST(test_release_from_warning_goes_to_monitor);
@@ -1022,7 +1022,7 @@ int main(void)
     RUN_TEST(test_armed_cleared_after_entry);
     RUN_TEST(test_armed_cleared_after_release);
     RUN_TEST(test_long_press_ignored_outside_emergency);
-    /* T10 */
+    /* F */
     RUN_TEST(test_event_names_match_protocol);
     return UNITY_END();
 }

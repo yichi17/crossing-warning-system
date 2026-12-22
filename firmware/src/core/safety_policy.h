@@ -1,5 +1,5 @@
 /*
- * safety_policy.h — SafetyTask 每一圈的決定（R5.1、R5.2，T12）
+ * safety_policy.h — SafetyTask 每一圈的決定（R5.1、R5.2）
  *
  * 輸入 ToF 是否逾時、第一個心跳逾時的 task、是否已有人要求重新開機，
  * 決定要不要投遞 EV_FAULT、要不要餵 watchdog：

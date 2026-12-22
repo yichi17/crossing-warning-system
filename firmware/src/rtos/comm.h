@@ -1,5 +1,5 @@
 /*
- * comm.h — CommTask：Wi-Fi + MQTT（T13，R6.1～R6.3），設計見 design.md 第 3 節
+ * comm.h — CommTask：Wi-Fi + MQTT（R6.1～R6.3），設計見 design.md 第 3 節
  *
  *   - CrossingTask 呼叫 comm_post_event()／comm_post_timer()：只放進 CommTask 的佇列、等待時間 0，
  *     佇列滿或未連線時丟棄並計數，絕不阻塞平交道功能（R6.3）。

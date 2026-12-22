@@ -1,5 +1,5 @@
 /*
- * gate_motion 單元測試（T11，R2.3）
+ * gate_motion 單元測試（R2.3）
  * 柵欄每步移動 GATE_STEP_DEG，最後一步停在目標、不超過，兩個方向皆可。
  */
 #include "unity.h"

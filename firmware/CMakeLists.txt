@@ -1,4 +1,4 @@
-# firmware/CMakeLists.txt — Pico 2 W 韌體建置（T9）
+# firmware/CMakeLists.txt — Pico 2 W 韌體建置
 #
 # 編譯（需設定 PICO_SDK_PATH、FREERTOS_KERNEL_PATH，PATH 中要有 arm-none-eabi-gcc）：
 #   cmake -S firmware -B build -DPICO_BOARD=pico2_w && cmake --build build
@@ -40,12 +40,12 @@ target_compile_options(crossing_core PRIVATE -Wall -Wextra -Wpedantic)
 add_executable(crossing
   src/rtos/main.c
   src/rtos/out.c                     # 輸出層（R7.1）
-  src/rtos/tasks.c                   # 主要 tasks（T11）
-  src/rtos/event_queue.c             # 事件佇列與投遞函式（T11）
-  src/rtos/safety.c                  # SafetyTask 與 watchdog（T12）
-  src/rtos/comm.c                    # CommTask：Wi-Fi + MQTT（T13）
-  hw_io.c                            # 吳柏霖交付
-  sim_link.c                         # 吳柏霖交付
+  src/rtos/tasks.c                   # 主要 tasks
+  src/rtos/event_queue.c             # 事件佇列與投遞函式
+  src/rtos/safety.c                  # SafetyTask 與 watchdog
+  src/rtos/comm.c                    # CommTask：Wi-Fi + MQTT
+  hw_io.c                            # 實體元件驅動
+  sim_link.c                         # 模擬器序列埠通訊
 )
 target_include_directories(crossing PRIVATE
   ${CMAKE_CURRENT_LIST_DIR}/src/rtos # FreeRTOSConfig.h
@@ -59,9 +59,9 @@ target_link_libraries(crossing PRIVATE
   pico_stdlib
   hardware_pwm                       # hw_io.c：伺服 PWM
   hardware_clocks                    # hw_io.c：clock_get_hz
-  hardware_watchdog                  # safety.c、main.c（T12）
-  pico_cyw43_arch_lwip_sys_freertos  # 板載 LED、Wi-Fi 與 lwIP（tcpip task 跑在 FreeRTOS 上，T13）
-  pico_lwip_mqtt                     # lwIP MQTT client（T13）
+  hardware_watchdog                  # safety.c、main.c
+  pico_cyw43_arch_lwip_sys_freertos  # 板載 LED、Wi-Fi 與 lwIP（tcpip task 跑在 FreeRTOS 上）
+  pico_lwip_mqtt                     # lwIP MQTT client
   FreeRTOS-Kernel-Heap4
 )
 
@@ -69,7 +69,7 @@ target_link_libraries(crossing PRIVATE
 # 降為 1，與 lwIP tcpip task（lwipopts.h 的 TCPIP_THREAD_PRIO）同為最低
 target_compile_definitions(crossing PRIVATE CYW43_TASK_PRIORITY=1)
 
-# T13：Wi-Fi 帳密與 broker 位址放在不 commit 的 firmware/comm_secrets.h（範本：comm_secrets.example.h）。
+# Wi-Fi 帳密與 broker 位址放在不 commit 的 firmware/comm_secrets.h（範本：comm_secrets.example.h）。
 # 檔案不存在時編出不含網路功能的版本（CommTask 停用），平交道功能不變
 # 檢查用：可用 -DCROSSING_COMM_SECRETS=<路徑> 指定其他檔案（例如以範本確認啟用版本能編譯）
 set(CROSSING_COMM_SECRETS ${CMAKE_CURRENT_LIST_DIR}/comm_secrets.h CACHE FILEPATH "CommTask 的 Wi-Fi／broker 設定檔")
@@ -82,7 +82,7 @@ else()
   message(WARNING "找不到 firmware/comm_secrets.h：CommTask 停用（不發布 MQTT）。需要 MQTT 時複製 comm_secrets.example.h 並填入帳密")
 endif()
 
-# 開發用：桌上測試時關閉警鈴（cmake -DCROSSING_MUTE_BUZZER=ON）。預設關；Demo 與 T14 量測一律用正式版本
+# 開發用：桌上測試時關閉警鈴（cmake -DCROSSING_MUTE_BUZZER=ON）。預設關；Demo 與量測一律用正式版本
 option(CROSSING_MUTE_BUZZER "開發用：out_buzzer() 一律關閉警鈴" OFF)
 if(CROSSING_MUTE_BUZZER)
   target_compile_definitions(crossing PRIVATE CROSSING_MUTE_BUZZER=1)
@@ -94,14 +94,14 @@ endif()
 option(CROSSING_TEST_STUCK_TASK "測試用：一般開機 15 秒後 CrossingTask 停住" OFF)
 if(CROSSING_TEST_STUCK_TASK)
   target_compile_definitions(crossing PRIVATE CROSSING_TEST_STUCK_TASK=1)
-  message(WARNING "CROSSING_TEST_STUCK_TASK=ON：開機 15 秒後會故意讓 CrossingTask 停住，僅供 T12 驗證，不可用於 Demo")
+  message(WARNING "CROSSING_TEST_STUCK_TASK=ON：開機 15 秒後會故意讓 CrossingTask 停住，僅供測試，不可用於 Demo")
 endif()
 
 pico_enable_stdio_usb(crossing 1)    # design.md 第 4 節：USB stdio 開
 pico_enable_stdio_uart(crossing 0)   #                    UART stdio 關
 pico_add_extra_outputs(crossing)     # 產生 crossing.uf2、.hex、.bin、.dis
 
-# ---- 接線測試韌體（T9a）：只用 hw_io，不含 FreeRTOS 與狀態機 ----
+# ---- 接線測試韌體：只用 hw_io，不含 FreeRTOS 與狀態機 ----
 # 產出 build/crossing_hwtest.uf2；依序驅動每個元件並從 USB 序列埠說明應看到的結果
 add_executable(crossing_hwtest
   src/hwtest/hwtest_main.c

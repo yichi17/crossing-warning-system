@@ -65,7 +65,7 @@ def normal(b, warn_ms=3000):
 
 
 def normal_early_raise(b):
-    """12/19 之前的韌體：X 遮斷（車頭到達出口）就升起柵欄，車尾還在平交道上。"""
+    """錯誤的韌體：X 遮斷（車頭到達出口）就升起柵欄，車尾還在平交道上。"""
     b.scn(0, "SCN,normal,start").tx(4000, "IR,A,1")
     b.rx(5, "EVT,IR_APPROACH,100000000").rx(0, "STATE,WARNING").rx(0, "LAMP,1,0").lamps(5)
     b.rx(500, "STATE,MONITOR").gate(20, 0, 90).tx(2000, "IR,E,1").rx(5, "STATE,CROSSING")
@@ -236,7 +236,7 @@ class TestTrapped(unittest.TestCase):
 
 
 def manual(b, red_ms=3200, place=True, flaps=0, enter_red=False, name="trapped_manual"):
-    """手動受困（12/20）：red_ms 為 IR,A,1 → SIG,R；flaps 為之後受困判定反覆切換的次數（每次 CLEAR→G、OBSTACLE→R）；
+    """手動受困：red_ms 為 IR,A,1 → SIG,R；flaps 為之後受困判定反覆切換的次數（每次 CLEAR→G、OBSTACLE→R）；
     enter_red 為列車在（最後一段）紅燈時進入。"""
     b.scn(0, f"SCN,{name},start").tx(4000, "IR,A,1").rx(5, "EVT,IR_APPROACH,100000000").rx(0, "STATE,WARNING")
     b.rx(0, "LAMP,1,0").lamps(5).rx(500, "STATE,MONITOR")      # A + 3005 ms
@@ -260,7 +260,7 @@ def texts(res):
 
 
 class TestTrappedManual(unittest.TestCase):
-    """12/20：trapped_manual 回合原本只有共通檢查。"""
+    """trapped_manual 回合的專屬檢查。"""
 
     def check(self, **kw):
         return dc.check_round(manual(Builder(), **kw).rounds()[0])
@@ -275,7 +275,7 @@ class TestTrappedManual(unittest.TestCase):
         self.assertIn("狀態順序：WARNING → MONITOR → EMERGENCY → MONITOR → CROSSING → IDLE", texts(res))
 
     def test_late_placement_not_failed(self):
-        """12/20 實機第一次重跑：+4.70 s 才轉紅，列車已停不下，依 R3.6 紅燈時進入。"""
+        """實機紀錄：+4.70 s 才轉紅，列車已停不下，依 R3.6 紅燈時進入。"""
         res = self.check(red_ms=4700, enter_red=True)
         self.assertTrue(ok_all(res), failed(res))
         self.assertIn("IR,A,1 → SIG,R 4.700 s", texts(res))
@@ -288,7 +288,7 @@ class TestTrappedManual(unittest.TestCase):
         self.assertIn("沒有偵測到受困", " ".join(failed(res)))
 
     def test_flapping_fails(self):
-        """12/20 C 階段：受困判定反覆切換 3 次，列車在第 3 段紅燈時進入。"""
+        """實機紀錄：受困判定反覆切換 3 次，列車在第 3 段紅燈時進入。"""
         res = self.check(red_ms=3150, flaps=2, enter_red=True)
         f = " ".join(failed(res))
         self.assertIn("反覆切換", f)
@@ -337,7 +337,7 @@ class TestRedWindows(unittest.TestCase):
         self.assertEqual(len(dc._red_windows(r, a1)), 1)
 
     def test_entry_in_second_window_fails(self):
-        """12/20 前只檢查第一段紅燈：第二段紅燈期間進入會漏掉。"""
+        """第二段紅燈期間進入也要抓到。"""
         r = self.rnd(("RX", "SIG,R"), ("RX", "SIG,G"), ("RX", "SIG,R"), ("TX", "IR,E,1"), ("RX", "SIG,G"))
         res = []
         dc._red_window_entry(r, res, r.rows[0][0])
@@ -468,7 +468,7 @@ class TestPrompt(unittest.TestCase):
 
 
 class TestPrompter(unittest.TestCase):
-    """--follow：Pico 每秒重送 STATE，只在狀態改變時提示（12/19 情境 3「請按住 2 秒解除」唸了 9 次）。"""
+    """--follow：Pico 每秒重送 STATE，只在狀態改變時提示。"""
 
     @staticmethod
     def run_lines(lines):

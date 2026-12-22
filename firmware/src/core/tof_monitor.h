@@ -9,7 +9,7 @@
  *     uint32_t 毫秒計數溢位時仍正確。
  *   - 不鎖住：逾時後再 feed 即恢復未逾時。
  *
- * 純 C、不含 FreeRTOS；跨 task 共用時的臨界區保護由呼叫端負責（T12）。
+ * 純 C、不含 FreeRTOS；跨 task 共用時的臨界區保護由呼叫端負責。
  */
 #ifndef CROSSING_TOF_MONITOR_H
 #define CROSSING_TOF_MONITOR_H

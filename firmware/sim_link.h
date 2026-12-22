@@ -1,4 +1,4 @@
-// sim_link.h — 模擬器 ↔ Pico 序列埠通訊（B：吳柏霖）
+// sim_link.h — 模擬器 ↔ Pico 序列埠通訊
 // 協定：每筆訊息一行 ASCII，以 '\n' 結尾，欄位以 ',' 分隔；無法辨識的訊息一律丟棄。
 //
 // 模擬器 → Pico：IR,<A|E|X>,<0|1>   TOF,<mm>   PING,<seq>
@@ -14,7 +14,7 @@
 #include "hw_io.h"   // hw_signal_t
 
 // 事件出口：sim_link 解析出事件後呼叫它。
-// FreeRTOS 整合時，由 C 提供一個把事件 xQueueSend 到 CrossingTask 佇列的函式。
+// 韌體以 event_post() 註冊，把事件送進 CrossingTask 的佇列。
 typedef void (*sim_event_sink_t)(const event_t *ev);
 
 void sim_link_init(sim_event_sink_t sink);

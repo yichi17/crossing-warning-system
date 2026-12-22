@@ -1,5 +1,5 @@
 /*
- * lwipopts.h — lwIP 設定（T13：pico_cyw43_arch_lwip_sys_freertos，只用 TCP／DHCP／DNS 與 MQTT client）
+ * lwipopts.h — lwIP 設定（pico_cyw43_arch_lwip_sys_freertos，只用 TCP／DHCP／DNS 與 MQTT client）
  *
  * R6.3：lwIP 的 tcpip task 優先權設為 1（tskIDLE_PRIORITY + 1），低於所有平交道 task 與 SafetyTask；
  * Wi-Fi 驅動 task 的優先權由 CMake 的 CYW43_TASK_PRIORITY 設定（同為 1）。

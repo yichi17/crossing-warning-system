@@ -1,4 +1,4 @@
-/* comm.c — CommTask：Wi-Fi + MQTT（T13），說明見 comm.h */
+/* comm.c — CommTask：Wi-Fi + MQTT，說明見 comm.h */
 #include "comm.h"
 
 #include <string.h>

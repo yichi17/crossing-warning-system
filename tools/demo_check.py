@@ -6,8 +6,8 @@ demo_check.py — 全系統串聯：檢查模擬器的紀錄（與 MQTT 紀錄�
     python3 tools/demo_check.py [run_*.csv] [--mqtt mqtt_*.csv]   檢查（預設讀 simulator/logs 最新的 run_*.csv）
     python3 tools/demo_check.py --follow [--quiet]                即時跟著最新的 run_*.csv 唸出提示（情境 3 按按鈕時機）
 
-模擬器（戴卓彥，simulator/）每行收發都寫入 logs/run_*.csv（t_host_us,kind,line），每回合以
-SCN,<name>,start 與 SCN,<name>,end|abort 包住。本工具依回合檢查計畫書第七節 4 個 Demo 情境：
+模擬器（simulator/）每行收發都寫入 logs/run_*.csv（t_host_us,kind,line），每回合以
+SCN,<name>,start 與 SCN,<name>,end|abort 包住。本工具依回合檢查 4 個 Demo 情境：
 
   normal           WARNING → MONITOR → CROSSING → IDLE、沒有 EMERGENCY；WARNING → MONITOR 約 3 s（R2.1）；
                    柵欄放下到 90° 後列車才進入（TX IR,E,1）
@@ -175,7 +175,7 @@ def _red_windows(rnd, start):
 
 
 def _red_window_entry(rnd, res, start, allow_first=False):
-    """start 之後每一段紅燈期間列車都沒有進入（TX IR,E,1）。12/20 前只檢查第一段。
+    """start 之後每一段紅燈期間列車都沒有進入（TX IR,E,1）。
     allow_first：放車太晚、列車已停不下時，第一段紅燈中進入不算失敗（R3.6：號誌維持紅燈直到列車離開）。"""
     wins = _red_windows(rnd, start)
     entries = [(i, t) for i, (a, b) in enumerate(wins) for t, _ in _tx(rnd, "IR,E,1") if a <= t < b]
@@ -189,7 +189,7 @@ def _red_window_entry(rnd, res, start, allow_first=False):
 
 
 def _obstacle_checks(rnd, res, a1, need_detect):
-    """受困判定沒有反覆切換（EVT,OBSTACLE 最多 1 次；12/20 C 階段手動受困時 3 次）；need_detect 時至少 1 次。"""
+    """受困判定沒有反覆切換（EVT,OBSTACLE 最多 1 次）；need_detect 時至少 1 次。"""
     obs = [t for t, _ in _rx(rnd, "EVT,OBSTACLE,")]
     when = "、".join(f"{_secs(a1, t):+.2f}" for t in obs) if a1 else ""
     res.append((len(obs) <= 1, f"受困判定沒有反覆切換（EVT,OBSTACLE {len(obs)} 次"

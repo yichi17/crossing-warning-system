@@ -1,4 +1,4 @@
-/* obstacle_filter 單元測試（R3.1、R3.3；12/20 加入遲滯區間） */
+/* obstacle_filter 單元測試（R3.1、R3.3，含遲滯區間） */
 #include "unity.h"
 
 #include "config.h"
@@ -155,7 +155,7 @@ static void test_long_run_reports_once_without_overflow(void)
     TEST_ASSERT_TRUE(f.present);
 }
 
-/* ===== 遲滯區間（12/20）：受困 < OBSTACLE_THRESHOLD_MM，解除 >= OBSTACLE_CLEAR_MM ===== */
+/* ===== 遲滯區間：受困 < OBSTACLE_THRESHOLD_MM，解除 >= OBSTACLE_CLEAR_MM ===== */
 
 /* 13. 已受困時，讀值在遲滯區間（含受困門檻本身）不會解除 */
 static void test_band_while_present_never_clears(void)
@@ -188,10 +188,10 @@ static void test_band_while_absent_is_not_obstacle_and_breaks_count(void)
     TEST_ASSERT_EQUAL_INT(OBST_DETECTED, obstacle_filter_update(&f, NEAR));
 }
 
-/* 15. 12/20 C 階段的情況：車先在平交道中央（已判定受困），再被拖到受困門檻附近，
+/* 15. 車先在平交道中央（已判定受困），再被拖到受困門檻附近，
  *     讀值隨雜訊（σ = 5 mm）在門檻上下跳動 → 維持受困，不會反覆解除／受困 */
 /* 含連續 3 筆在門檻以上（+5 +12 +1、+18 +7 +9、+15 0 +4）與以下（-4 -2 -7、-1 -3 -6）的片段：
- * 沒有遲滯區間時會反覆解除／受困（C 階段實測 501、490、505、492… 即此情況）；全部 < 解除門檻 */
+ * 沒有遲滯區間時會反覆解除／受困；全部 < 解除門檻 */
 static const int16_t noise_offs[] = {-5, 5, 12, 1, -4, -2, -7, 18, 7, 9, -1, -3, -6, 15, 0, 4, -8, 11, 6, -2};
 
 static void feed_noise(int *detected, int *cleared)

@@ -1,5 +1,5 @@
 /*
- * comm_secrets.example.h — CommTask 的 Wi-Fi 帳密與 MQTT broker 位址範本（T13）
+ * comm_secrets.example.h — CommTask 的 Wi-Fi 帳密與 MQTT broker 位址範本
  *
  * 使用方式：複製成 firmware/comm_secrets.h（已列在 .gitignore，不會 commit），填入實際值後重新執行
  *   cmake -S firmware -B build -DPICO_BOARD=pico2_w && cmake --build build

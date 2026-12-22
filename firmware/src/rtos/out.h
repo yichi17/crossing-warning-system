@@ -41,7 +41,7 @@ void out_evt(event_type_t type, uint64_t t_us); /* EVT,<name>,<t_us>（R8.1）�
 void out_log(const char *fmt, ...)              /* LOG,<文字>；換行字元改為空白，過長截斷 */
     __attribute__((format(printf, 1, 2)));
 
-/* ---- 目前輸出值的快照（T13：CommTask 的 crossing/status） ---- */
+/* ---- 目前輸出值的快照（CommTask 的 crossing/status） ---- */
 typedef struct {
     bool        state_known; /* 尚未送過 STATE 時為 false，state 無意義 */
     fsm_state_t state;
