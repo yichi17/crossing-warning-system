@@ -1,5 +1,5 @@
 /*
- * sim_link 單元測試（吳柏霖 12/9 交付的 firmware/sim_link.c；12/19 改為 X 光束恢復時才產生 EV_IR_EXIT）
+ * sim_link 單元測試（firmware/sim_link.c）
  * 依 docs/protocol.md 第一節檢查序列埠訊息的解析與送出格式。
  * Pico SDK 由 firmware/test/stubs/ 的替身提供。
  */

@@ -154,7 +154,7 @@ void fsm_handle_event(fsm_t *f, const event_t *ev, uint32_t now_ms, fsm_actions_
         break;
 
     case ST_WARNING:
-        if (ev->type == EV_IR_ENTRY) { /* R2.4（Q5）：列車提早抵達，立即放下柵欄 */
+        if (ev->type == EV_IR_ENTRY) { /* R2.4：列車提早抵達，立即放下柵欄 */
             enter_state(f, ST_CROSSING, out);
             set_gate(out, GATE_DOWN_DEG);
         }
@@ -175,7 +175,7 @@ void fsm_handle_event(fsm_t *f, const event_t *ev, uint32_t now_ms, fsm_actions_
         if (ev->type == EV_CLEAR && !f->emergency_by_button) { /* R3.3；按鈕觸發不自動解除（R4.2） */
             enter_state(f, ST_MONITOR, out);
             set_signal(out, HW_SIG_GREEN);
-        } else if (ev->type == EV_IR_ENTRY) { /* R3.6（Q2）：列車未及停車；號誌維持紅燈 */
+        } else if (ev->type == EV_IR_ENTRY) { /* R3.6：列車未及停車；號誌維持紅燈 */
             f->emergency_by_button = false;
             enter_state(f, ST_CROSSING, out);
             set_gate(out, GATE_DOWN_DEG);

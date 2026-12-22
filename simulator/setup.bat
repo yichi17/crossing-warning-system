@@ -35,7 +35,7 @@ if errorlevel 1 (
 echo Running self-tests ^(about 15 s^) ...
 .venv\Scripts\python -m pytest -q
 if errorlevel 1 (
-    echo [ERROR] Self-tests failed. Send the output above to the simulator owner.
+    echo [ERROR] Self-tests failed. See the output above.
     pause
     exit /b 1
 )

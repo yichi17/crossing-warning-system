@@ -1,4 +1,4 @@
-/* task_watch 單元測試 — T12：task 心跳逾時（R5.2） */
+/* task_watch 單元測試 — task 心跳逾時（R5.2） */
 #include "unity.h"
 
 #include "config.h"

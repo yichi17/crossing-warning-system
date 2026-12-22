@@ -1,9 +1,9 @@
 /*
- * 輸出層 out.c 單元測試（T10，R7.1、R8.1，docs/protocol.md 第一節）
+ * 輸出層 out.c 單元測試（R7.1、R8.1，docs/protocol.md 第一節）
  *
  * 替身：FreeRTOS mutex 與排程器狀態（stubs/freertos/）、hw_io（stubs/hw_io_fake.c）、
  *       Pico SDK 的 printf／getchar（stubs/pico_stub.c）。
- * sim_link 使用吳柏霖交付的真實版本（firmware/sim_link.c，未修改），
+ * sim_link 使用真實版本（firmware/sim_link.c），
  * 因此這裡檢查的是實際會送到序列埠的字串。
  */
 #include <string.h>
@@ -139,7 +139,7 @@ static void test_state_sends_all_names(void)
                                  hw_fake.buzzer_calls);
 }
 
-/* 7. R8.1：8 種事件名稱（含 T6a 的 BUTTON_LONG）與 protocol.md 一致；t_us 超過 32 位元也完整送出 */
+/* 7. R8.1：8 種事件名稱（含 BUTTON_LONG）與 protocol.md 一致；t_us 超過 32 位元也完整送出 */
 static void test_evt_sends_protocol_names(void)
 {
     ASSERT_ONE_LOCK(out_evt(EV_OBSTACLE, 4294967296123ULL));
@@ -257,7 +257,7 @@ static void test_init_resets_remembered_values(void)
     TEST_ASSERT_EQUAL_STRING("GATE,0\nLAMP,0,0\nSIG,OFF\n", stub_output());
 }
 
-/* 17. out_snapshot：在一個臨界區內取得最後一次的輸出值，不送出任何訊息（T13） */
+/* 17. out_snapshot：在一個臨界區內取得最後一次的輸出值，不送出任何訊息 */
 static void test_snapshot_latest_values(void)
 {
     out_state(ST_EMERGENCY);

@@ -79,8 +79,8 @@ MQTT_KEEPALIVE_S = 30
 MQTT_RECONNECT_MIN_S = 1
 MQTT_RECONNECT_MAX_S = 30
 
-# ---- 韌體假設（待與組員確認）----
-FW_T_WARN_PLUS_GATE_S = 5.0   # 韌體 t_warn + t_gate 暫估
+# ---- 韌體假設----
+FW_T_WARN_PLUS_GATE_S = 5.0   # 韌體 t_warn + t_gate 估計值（實際約 3.6 s）
 FW_OBSTACLE_THRESHOLD_MM = 300   # 只供畫面標示受困門檻；實際判定以 firmware/src/core/config.h 為準
 
 # ---- 假 Pico（fake_pico.py）----
@@ -97,7 +97,7 @@ GATE_UP_DEG = 0
 
 
 def check() -> list[str]:
-    """啟動檢查（SPEC 9 節驗算）。回傳警告字串，空清單表示全部通過。"""
+    """啟動檢查：驗算場景參數（docs/protocol.md 4.4）。回傳警告字串，空清單表示全部通過。"""
     warns = []
     warn_time = (CROSSING_X[0] - BEAMS["A"]) / V_CRUISE
     if warn_time <= FW_T_WARN_PLUS_GATE_S:

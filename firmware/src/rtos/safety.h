@@ -1,5 +1,5 @@
 /*
- * safety.h — SafetyTask 與硬體 watchdog（T12，R5.1、R5.2、R5.3），設計見 design.md 第 3 節
+ * safety.h — SafetyTask 與硬體 watchdog（R5.1、R5.2、R5.3），設計見 design.md 第 3 節
  *
  *   - 受監控的 task 每圈呼叫 safety_checkin()；閒置時最多等 SAFETY_CHECKIN_MS 就醒來回報。
  *   - ObstacleTask 每收到一筆 ToF 讀值呼叫 safety_tof_feed()。

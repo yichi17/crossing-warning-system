@@ -1,7 +1,7 @@
 /*
- * hwtest_main.c — 接線測試韌體（T9a，產生 build/crossing_hwtest.uf2）
+ * hwtest_main.c — 接線測試韌體（產生 build/crossing_hwtest.uf2）
  *
- * 只使用 hw_io（吳柏霖交付），不含 FreeRTOS、狀態機與序列埠協定，
+ * 只使用 hw_io，不含 FreeRTOS、狀態機與序列埠協定，
  * 元件沒有動作時，原因只可能是接線或 hw_io.c 本身。
  *
  * 開機後無限循環：柵欄放下／升起 → 警示燈左／右／全亮 → 號誌紅／綠 → 警鈴，

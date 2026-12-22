@@ -36,7 +36,6 @@ function(crossing_add_test name)
   add_test(NAME ${name} COMMAND ${name})
 endfunction()
 
-crossing_add_test(test_sanity)
 crossing_add_test(test_obstacle_filter)
 crossing_add_test(test_tof_monitor)
 crossing_add_test(test_crossing_fsm)
@@ -48,7 +47,7 @@ crossing_add_test(test_safety_policy)
 crossing_add_test(test_mqtt_format)
 crossing_add_test(test_comm_backoff)
 
-# sim_link（吳柏霖交付，未修改）：以 stubs/ 的 Pico SDK 替身在電腦上編譯。
+# sim_link：以 stubs/ 的 Pico SDK 替身在電腦上編譯。
 # stubs/ 只加在這個測試的 include 路徑，不影響 core 的純 C 檢查。
 add_executable(test_sim_link
   ${CMAKE_CURRENT_SOURCE_DIR}/test_sim_link.c
@@ -63,7 +62,7 @@ target_compile_options(test_sim_link PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(test_sim_link PRIVATE unity)
 add_test(NAME test_sim_link COMMAND test_sim_link)
 
-# 輸出層 out.c（T10）：FreeRTOS mutex 與 hw_io 用替身，sim_link 用吳柏霖交付的真實版本，
+# 輸出層 out.c：FreeRTOS mutex 與 hw_io 用替身，sim_link 用真實版本，
 # 檢查實際送出的序列埠字串（R7.1）。替身只加在這個測試的 include 路徑。
 add_executable(test_out
   ${CMAKE_CURRENT_SOURCE_DIR}/test_out.c

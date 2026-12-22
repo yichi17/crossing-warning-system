@@ -24,7 +24,7 @@
 /* ---- 記憶體（heap_4） ---- */
 #define configSUPPORT_DYNAMIC_ALLOCATION        1
 #define configSUPPORT_STATIC_ALLOCATION         0
-#define configTOTAL_HEAP_SIZE                   (128 * 1024) /* T13：lwIP／CYW43／CommTask；RP2350 有 520 KB RAM */
+#define configTOTAL_HEAP_SIZE                   (128 * 1024) /* lwIP／CYW43／CommTask；RP2350 有 520 KB RAM */
 
 /* ---- 同步機制 ---- */
 #define configUSE_MUTEXES                       1

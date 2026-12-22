@@ -1,4 +1,4 @@
-"""measure.py（T14 量測）的單元測試：python3 -m unittest tools/test_measure.py"""
+"""measure.py的單元測試：python3 -m unittest tools/test_measure.py"""
 import csv
 import io
 import os
@@ -27,7 +27,7 @@ class TestWarning(unittest.TestCase):
         self.assertAlmostEqual(ms.warning_latency(b.rounds()[0]), 3.0, places=6)
 
     def test_not_idle_at_approach_not_counted(self):
-        """12/20 情境 3 第 8 回：按鈕在列車到達 A 光束前按下，IR,A,1 時已是 EMERGENCY、警示燈早已在閃，
+        """按鈕在列車到達 A 光束前按下，IR,A,1 時已是 EMERGENCY、警示燈早已在閃，
         之後的 LAMP,1,0 只是閃爍週期的一步，不是警示啟動。"""
         b = Builder().scn(0, "SCN,emergency_button,start").rx(10, "STATE,IDLE").rx(0, "LAMP,0,0")
         b.rx(500, "EVT,BUTTON,1").rx(0, "STATE,EMERGENCY").rx(0, "LAMP,1,0").rx(500, "LAMP,0,1")

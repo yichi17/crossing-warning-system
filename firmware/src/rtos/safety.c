@@ -1,4 +1,4 @@
-/* safety.c — SafetyTask 與硬體 watchdog（T12），說明見 safety.h */
+/* safety.c — SafetyTask 與硬體 watchdog，說明見 safety.h */
 #include "safety.h"
 
 #include "FreeRTOS.h"

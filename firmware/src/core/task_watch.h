@@ -1,5 +1,5 @@
 /*
- * task_watch.h — task 心跳逾時偵測（R5.2，T12）
+ * task_watch.h — task 心跳逾時偵測（R5.2）
  *
  * 每個受監控的 task 有一個編號（0 ～ n-1），定期呼叫 checkin 回報心跳；
  * SafetyTask 定期呼叫 first_stale，找出距上次心跳「超過」TASK_HEARTBEAT_TIMEOUT_MS 的 task。

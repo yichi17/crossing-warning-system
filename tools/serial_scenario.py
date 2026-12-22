@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-serial_scenario.py — 實機情境測試（T11 起使用）
+serial_scenario.py — 實機情境測試
 
 經 USB 序列埠對 Pico 送出 docs/protocol.md 的訊息（暫代模擬器），記錄每一行回傳與時間，
 並依轉移表檢查 STATE、GATE、LAMP、SIG、EVT。只用 Python 標準函式庫（不需 pyserial）。
@@ -10,14 +10,14 @@ serial_scenario.py — 實機情境測試（T11 起使用）
     情境：ping demo1 demo2 demo2b demo3 demo3b demo3c demo4 stuck
           all = ping demo1 demo2 demo2b demo3 demo3b demo3c（預設）；demo4、stuck 需另外指定且必須放在最後
 
-    demo2b（12/20，受困判定的遲滯區間：受困 < 300、解除 >= 320）：不需人操作，約 35 秒。
+    demo2b（受困判定的遲滯區間：受困 < 300、解除 >= 320）：不需人操作，約 35 秒。
       雜訊讀值以固定種子產生（σ = 5，與模擬器相同），送出前先確認序列能區分有／沒有遲滯的韌體。
       P1 MONITOR 讀值 300（1 s）→ 不受困          P2 MONITOR 平均 310 的雜訊（5 s）→ 不受困
-      P3 讀值 100 → 受困、EMERGENCY               P4 平均 305 的雜訊（10 s）→ 不解除（C 階段手動受困的情況）
+      P3 讀值 100 → 受困、EMERGENCY               P4 平均 305 的雜訊（10 s）→ 不解除
       P5 讀值 319（1 s）→ 不解除                   P6 平均 500 的雜訊（10 s）→ 剛好解除 1 次、之後不再受困
       P7 讀值 100 → 受困；320 → 解除               P8 列車通過 → IDLE
 
-    ToF（T12，R5.1）：和模擬器一樣，連線期間每 50 ms 持續送出 TOF（無車時 8190），
+    ToF（R5.1）：和模擬器一樣，連線期間每 50 ms 持續送出 TOF（無車時 8190），
     只在 >>> 顯示數值改變。超過 500 ms 沒有讀值 Pico 就進入 FAILSAFE，只能重新開機解除，
     因此腳本結束、停止送 TOF 後 Pico 會停在 FAILSAFE；下次執行請加 --reboot。
     --reboot：開始前執行 picotool reboot -f 重新開機（一般開機，不算 watchdog 重新開機），回到 IDLE。
@@ -26,19 +26,19 @@ serial_scenario.py — 實機情境測試（T11 起使用）
              LOG,FATAL,heartbeat,crossing → watchdog 重新開機 → FAILSAFE，柵欄維持放下（R5.2、R5.3）；
              停住時唸「請看柵欄」、重新開機時唸「正在重新開機」，方便觀察柵欄沒有先升起
 
-    demo3、demo3b、demo3c 需要人按實體按鈕（T6a：再按一次並按住 2 秒解除）。
+    demo3、demo3b、demo3c 需要人按實體按鈕（再按一次並按住 2 秒解除）。
     每個動作開始時以 macOS 通知與語音提示（say），長按滿 2 秒時唸「可以放開」；--quiet 關閉提示。
     每個動作最多等 20 秒；動作之間請隔 3 秒以上，看到麵包板反應再做下一個動作。
       demo3 ：按住 3 秒（觸發，不應解除）→ 再按住 3 秒（解除 → IDLE）
       demo3b：短按（觸發）→ 短按（不應解除）→ 按住 3 秒（解除 → MONITOR，列車通過）
       demo3c：號誌轉紅後短按（標記）→ 按住 3 秒（解除 → MONITOR，車仍在時再次受困）
 
-    --net-off（T13，R6.3 斷網測試；需燒錄有 comm_secrets.h 的版本）：
+    --net-off（R6.3 斷網測試；需燒錄有 comm_secrets.h 的版本）：
       開始前等 LOG,comm,up（最多 60 s）→ 提示「請關掉手機熱點」，等 LOG,comm,wifi_down／mqtt_down（最多 60 s）
       → 在斷網、CommTask 不斷重試的情況下執行情境 → 提示「請打開手機熱點，並停在個人熱點設定畫面」，
-      等 LOG,comm,up（最多 120 s）。iPhone 熱點重新開啟後只在該畫面打開時讓 Pico 找到（見 design.md）。
+      等 LOG,comm,up（最多 120 s）。iPhone 熱點重新開啟後只在該畫面打開時讓 Pico 找到（見 docs/demo.md）。
       全程不應出現 LOG,FATAL 或 boot=watchdog。
-    --net-boot-off（T13，開機時沒有網路；需同時加 --reboot）：
+    --net-boot-off（開機時沒有網路；需同時加 --reboot）：
       重新開機前提示「請關掉手機熱點」，等筆電的 en0 失去 IP（最多 60 s）→ 重新開機 → 確認 Pico 連不上
       （LOG,comm,wifi_fail／wifi_down，且沒有 comm,up）→ 執行情境 → 提示打開熱點並停在個人熱點設定畫面，
       等 LOG,comm,up（最多 120 s）。全程不應出現 LOG,FATAL 或 boot=watchdog。
@@ -382,7 +382,7 @@ def to_idle(sc):
 
 def pass_train(sc):
     """列車進入與離開：CROSSING → IDLE、柵欄平順升起、號誌綠、警示關（R2.2、R3.5／R3.6）。
-    X 光束遮斷（車頭到達出口）時列車仍在平交道上；恢復（車尾通過）才算完全離開（12/19 修改）。"""
+    X 光束遮斷（車頭到達出口）時列車仍在平交道上；恢復（車尾通過）才算完全離開。"""
     sc.send("IR,E,1")
     sc.expect("STATE,CROSSING", 0.5)
     sc.send("IR,E,0")
@@ -495,7 +495,7 @@ def notify(text):
         pass
 
 
-# ---------------------------------------------------------------- 斷網測試（T13，R6.3）
+# ---------------------------------------------------------------- 斷網測試（R6.3）
 
 COMM_UP = r"^LOG,(comm,up|alive,.*,comm=up,.*)$"
 COMM_DOWN = r"^LOG,comm,(wifi_down|mqtt_down)$"
@@ -558,7 +558,7 @@ def net_check_healthy(link, start):
     return sc
 
 
-# ---------------------------------------------------------------- 按鈕（T6a：長按解除，R4.4、R4.5）
+# ---------------------------------------------------------------- 按鈕（長按解除，R4.4、R4.5）
 
 BTN = r"^EVT,BUTTON,(\d+)$"
 LONG = r"^EVT,BUTTON_LONG,(\d+)$"
@@ -703,7 +703,7 @@ def current_state(lines):
 
 def phase_p5(sc, link):
     """P5：讀值等於解除門檻減 1，1 s 內不解除。
-    前提是目前已受困（EMERGENCY）；否則「不解除」沒有意義（12/20 實機：沒有遲滯的韌體在 P4 已解除，
+    前提是目前已受困（EMERGENCY）；否則「不解除」沒有意義（沒有遲滯的韌體在 P4 已解除，
     P5 因而誤判通過），此時記一項失敗並跳過。回傳前提是否成立。"""
     st = current_state(link.lines)
     if not sc.check(st == "EMERGENCY", f"P5 開始時狀態為 EMERGENCY（目前 {st or '未知'}）"):
@@ -847,7 +847,7 @@ def scenario_demo3c(link):
     return sc
 
 
-# ---------------------------------------------------------------- 故障（T12：R5.1～R5.4）
+# ---------------------------------------------------------------- 故障（R5.1～R5.4）
 
 def scenario_demo4(link):
     sc = Scenario(link, "demo4 ToF 故障（停止送 TOF）")
@@ -935,7 +935,7 @@ def reboot_pico(port):
     """picotool reboot -f：一般重新開機（watchdog_enable_caused_reboot() 為 false）。
 
     以序列埠判斷成功與否：消失後再回來即成功。picotool 在 macOS 上偶爾會在 Pico 已重新開機後
-    仍不結束（12/17 對照實驗：沒有 watchdog 的 T6a 韌體也是 2/10），因此不等它結束，成功後直接中止。"""
+    仍不結束（與韌體無關，見 docs/design.md 4.3），因此不等它結束，成功後直接中止。"""
     for attempt in (1, 2):
         print(f"執行 picotool reboot -f（重新開機回到 IDLE，第 {attempt} 次）…", flush=True)
         p = subprocess.Popen(["picotool", "reboot", "-f"], stdin=subprocess.DEVNULL,
@@ -974,8 +974,8 @@ def main():
     ap.add_argument("--log")
     ap.add_argument("--quiet", action="store_true", help="不跳通知、不唸語音提示")
     ap.add_argument("--reboot", action="store_true", help="開始前以 picotool reboot -f 重新開機（離開 FAILSAFE）")
-    ap.add_argument("--net-off", action="store_true", help="T13 斷網測試：等 MQTT 連上 → 提示關熱點 → 執行情境 → 提示開熱點")
-    ap.add_argument("--net-boot-off", action="store_true", help="T13 開機時沒有網路：提示關熱點 → 重新開機 → 執行情境 → 提示開熱點")
+    ap.add_argument("--net-off", action="store_true", help="斷網測試：等 MQTT 連上 → 提示關熱點 → 執行情境 → 提示開熱點")
+    ap.add_argument("--net-boot-off", action="store_true", help="開機時沒有網路：提示關熱點 → 重新開機 → 執行情境 → 提示開熱點")
     args = ap.parse_args()
     if args.net_boot_off and (args.net_off or not args.reboot):
         ap.error("--net-boot-off 需要同時加 --reboot，且不能和 --net-off 一起使用")

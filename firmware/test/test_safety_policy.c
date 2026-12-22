@@ -1,4 +1,4 @@
-/* safety_policy 單元測試 — T12：ToF 逾時投遞 EV_FAULT（R5.1）、心跳逾時停止餵 watchdog（R5.2）、
+/* safety_policy 單元測試 — ToF 逾時投遞 EV_FAULT（R5.1）、心跳逾時停止餵 watchdog（R5.2）、
  * 已要求重新開機時停止餵 watchdog（picotool reboot -f） */
 #include "unity.h"
 

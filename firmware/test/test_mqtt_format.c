@@ -1,4 +1,4 @@
-/* mqtt_format 單元測試 — T13：crossing/event、crossing/status 的 JSON（R6.1、R6.2，docs/protocol.md 第二節） */
+/* mqtt_format 單元測試 — crossing/event、crossing/status 的 JSON（R6.1、R6.2，docs/protocol.md 第二節） */
 #include <string.h>
 
 #include "unity.h"

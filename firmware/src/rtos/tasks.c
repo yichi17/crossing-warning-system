@@ -1,4 +1,4 @@
-/* tasks.c — 平交道的主要 tasks（T11），說明見 tasks.h 與 design.md 第 3 節 */
+/* tasks.c — 平交道的主要 tasks，說明見 tasks.h 與 design.md 第 3 節 */
 #include "tasks.h"
 
 #include "FreeRTOS.h"
@@ -30,11 +30,11 @@
 
 #define FSM_TICK_MS      20   /* CrossingTask 等待事件的最長時間（design.md 第 3 節） */
 #define SERIAL_POLL_MS   2    /* sim_link_poll 週期（design.md：每 1～5 ms） */
-#define RESEND_PERIOD_MS 1000 /* 狀態類訊息定期重送（protocol.md 提議 1 秒） */
+#define RESEND_PERIOD_MS 1000 /* 狀態類訊息定期重送（protocol.md） */
 #define OBST_QUEUE_LEN   8
 
 #ifdef CROSSING_TEST_STUCK_TASK
-#define STUCK_AFTER_MS 15000 /* 測試用：一般開機 15 秒後 CrossingTask 停住（T12 實機驗證 R5.2） */
+#define STUCK_AFTER_MS 15000 /* 測試用：一般開機 15 秒後 CrossingTask 停住（驗證 R5.2） */
 #endif
 
 /* ObstacleTask 的佇列：ToF 讀值與受困偵測開關走同一個佇列，先後順序與 CrossingTask 送出時一致 */
@@ -61,7 +61,7 @@ static uint32_t now_ms(void) { return to_ms_since_boot(get_absolute_time()); }
 
 uint32_t tasks_obstacle_dropped_count(void) { return obst_dropped; }
 
-static volatile bool alarm_on_now; /* 最後一次要求的警示開關（T13：crossing/status 的 alarm） */
+static volatile bool alarm_on_now; /* 最後一次要求的警示開關（crossing/status 的 alarm） */
 bool tasks_alarm_on(void) { return alarm_on_now; }
 
 /* ======================= CrossingTask ======================= */
@@ -171,7 +171,7 @@ static void obstacle_task(void *arg)
         }
         switch (m.kind) {
         case OBST_MSG_CHECK_ON:
-            /* 每次開啟都從「淨空」重新計數，已開啟時也重設（T6a）：按鈕解除後回到 MONITOR 時，
+            /* 每次開啟都從「淨空」重新計數，已開啟時也重設：按鈕解除後回到 MONITOR 時，
              * 若車仍在，連續 OBSTACLE_CONFIRM_N 筆後再次送出 EV_OBSTACLE，不會停在「已判定受困」 */
             obstacle_filter_reset(&filter);
             check_on = true;
@@ -264,7 +264,7 @@ static void alarm_task(void *arg)
         uint32_t v;
         if (xTaskNotifyWait(0, 0, &v, wait) == pdTRUE) {
             const bool want = (v != 0);
-            if (want != on) { /* 開啟時立即亮燈、響警鈴，不等週期（T14 量測警示啟動延遲） */
+            if (want != on) { /* 開啟時立即亮燈、響警鈴，不等週期（縮短警示啟動延遲） */
                 on    = want;
                 phase = 0;
                 next  = xTaskGetTickCount() + pdMS_TO_TICKS(LAMP_PERIOD_MS);

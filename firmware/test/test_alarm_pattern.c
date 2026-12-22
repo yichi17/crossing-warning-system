@@ -1,5 +1,5 @@
 /*
- * alarm_pattern 單元測試（T11，R1.2、R1.3）
+ * alarm_pattern 單元測試（R1.2、R1.3）
  * 警示開啟：左右交替、不同時亮，警鈴持續；警示關閉：全部關。
  */
 #include "unity.h"

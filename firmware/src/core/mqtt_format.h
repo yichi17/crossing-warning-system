@@ -1,5 +1,5 @@
 /*
- * mqtt_format.h — MQTT 訊息的 JSON 內容（R6.1、R6.2，T13；格式見 docs/protocol.md 第二節）
+ * mqtt_format.h — MQTT 訊息的 JSON 內容（R6.1、R6.2；格式見 docs/protocol.md 第二節）
  *
  *   crossing/event ：{"type":"<事件名稱>","state":"<處理後的狀態>","t_ms":<開機後毫秒>}
  *                    type 另有 "TIMER"（狀態機計時轉移）與 "BOOT"（開機後第一次連上 broker，多一個 boot 欄位）

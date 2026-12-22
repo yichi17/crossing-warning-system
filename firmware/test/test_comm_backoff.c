@@ -1,4 +1,4 @@
-/* comm_backoff 單元測試 — T13：連線失敗後的重試間隔（R6.3） */
+/* comm_backoff 單元測試 — 連線失敗後的重試間隔（R6.3） */
 #include "unity.h"
 
 #include "comm_backoff.h"

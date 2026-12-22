@@ -1,4 +1,4 @@
-"""P1 無畫面命令列測試：Link + 假 Pico，跑一段腳本後從 CSV 驗收。
+"""無畫面命令列測試：Link + 假 Pico，跑一段腳本後從 CSV 驗收。
 
     .venv\\Scripts\\python tools\\link_cli.py --fake --duration 30
 
