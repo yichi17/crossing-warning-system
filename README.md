@@ -39,6 +39,16 @@ flowchart LR
 
 所有判斷都在 Pico 上進行，模擬器畫面只顯示 Pico 的回傳。狀態機、task 分工與安全機制見[系統架構](docs/architecture.md)。
 
+## 技術堆疊
+
+| 部分 | 使用的技術 |
+| --- | --- |
+| 韌體 | C11、Pico SDK 2.2.0、FreeRTOS（單核）、CMake |
+| 硬體 | Raspberry Pi Pico 2 W（RP2350）、MG90S 伺服、LED、有源蜂鳴器、按鈕 |
+| 模擬器 | Python、pygame-ce、pyserial |
+| 通訊 | USB 序列埠（文字協定）、Wi-Fi、MQTT（韌體用 lwIP，電腦端用 Mosquitto 與 paho-mqtt） |
+| 測試 | Unity 與 CTest、pytest、unittest、GitHub Actions |
+
 ## 量測結果
 
 | 項目 | 筆數 | 平均 | 最大 |
@@ -50,6 +60,15 @@ flowchart LR
 在實體 Pico 2 W 上量測，時間包含 USB 傳輸。方法與逐筆數據見[量測報告](docs/results/measurements.md)。
 
 ## 快速開始
+
+### 取得程式碼
+
+```sh
+git clone https://github.com/yichi17/crossing-warning-system.git
+cd crossing-warning-system
+```
+
+以下每段指令都從倉庫根目錄開始執行。
 
 ### 沒有硬體：執行模擬器
 
@@ -112,6 +131,29 @@ crossing-warning-system/
 ├─ tools/           實機情境測試、紀錄檢查、延遲量測
 └─ docs/            規格、設計與操作文件
 ```
+
+## 已知限制與未來方向
+
+目前的限制：
+
+- **不偵測紅外線故障**：A 光束若永遠不回報遮斷，列車通過時柵欄不會放下。
+- **ToF 視野有限**：只有一顆感測器、視野 25°，車輛停在平交道邊緣時可能看不到。
+- **事件佇列滿時會遺失事件**：遺失的事件不會重送（實機紀錄中未曾發生），發生條件見[韌體設計](docs/design.md) 3.1。
+
+可以改進的方向：
+
+- 閒置時若 E 光束先被遮斷，即判定為紅外線故障並進入故障安全狀態。
+- 增加 ToF 感測器，涵蓋整個平交道。
+- 以實體的紅外線與 ToF 感測器取代模擬器提供的讀值。
+
+完整說明見[需求規格](docs/requirements.md)的「已知限制」。
+
+## 安全注意事項
+
+- **僅供教學展示**：未經鐵路安全認證，不可用於真實的平交道。
+- **Wi-Fi 帳密**：只寫在 `firmware/comm_secrets.h`，此檔已列入 `.gitignore`，不可提交。帳密會編入燒錄檔，因此含網路功能的 `build/crossing.uf2` 也不要公開。
+- **MQTT 沒有加密與身分驗證**：Demo 用的 Mosquitto 設定允許匿名連線，只應在自己的手機熱點上使用。
+- **網路無法控制平交道**：韌體只發布狀態與事件，不訂閱任何 MQTT 主題。
 
 ## 文件
 
