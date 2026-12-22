@@ -61,6 +61,10 @@ class MiniBroker:
     def stop(self) -> None:
         """關閉 broker 並切斷所有連線（模擬 broker 停機）。"""
         if self._srv:
+            try:
+                self._srv.shutdown(socket.SHUT_RDWR)   # Linux：只 close 無法喚醒 accept()，port 仍被占用
+            except OSError:
+                pass                                   # macOS：監聽中的 socket 不支援 shutdown，close 即可
             self._srv.close()
             self._srv = None
         with self._lock:
