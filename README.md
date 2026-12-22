@@ -10,6 +10,10 @@
 
 *模擬器畫面：車輛受困，號誌轉紅，列車停在停車線前（此圖以內建的假 Pico 執行）。*
 
+![麵包板實機：Pico 2 W、LED、蜂鳴器、按鈕與柵欄伺服](docs/images/breadboard.jpg)
+
+*麵包板實機：Pico 2 W 驅動 LED、蜂鳴器與柵欄伺服（MG90S），伺服與蜂鳴器由外部 5 V 變壓器供電。*
+
 ## 功能
 
 - **列車偵測與警示**：列車接近時，兩組警示燈交替閃爍、警鈴響起，3 秒後平順放下柵欄。
@@ -117,7 +121,7 @@ crossing-warning-system/
 | [需求規格](docs/requirements.md) | 功能需求（EARS 格式）、參數、已知限制 |
 | [韌體設計](docs/design.md) | 各模組與 task 的設計與取捨、測試設計 |
 | [介面協定](docs/protocol.md) | 序列埠訊息、MQTT 格式、模擬器假設 |
-| [硬體與接線](docs/hardware.md) | 材料清單、腳位、電源 |
+| [硬體與接線](docs/hardware.md) | 實機照片、材料清單、腳位、電源 |
 | [Demo 與量測流程](docs/demo.md) | 操作步驟、常見問題 |
 | [量測報告](docs/results/measurements.md) | 延遲量測的方法、數據與解讀 |
 | [模擬器說明](simulator/README.md) | 安裝、操作、紀錄格式 |
