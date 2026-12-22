@@ -1,6 +1,6 @@
 """啟動順序：pygame 初始化、建立視窗、載入字型會長時間佔住 GIL，
 必須在 link.start()（開始連線並每 50 ms 送 TOF）之前完成，否則送 TOF 的執行緒會停住，
-間隔超過 500 ms 時 Pico 判定 ToF 逾時並進入 FAILSAFE（12/19 情境 2 實測 0.78 s）。"""
+間隔超過 500 ms 時 Pico 判定 ToF 逾時並進入 FAILSAFE（實機曾量到 0.78 s）。"""
 import os
 import sys
 

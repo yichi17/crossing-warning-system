@@ -1,4 +1,4 @@
-"""P6：analyze_latency 與 mqtt_logger。"""
+"""analyze_latency 與 mqtt_logger。"""
 import csv
 import sys
 import time

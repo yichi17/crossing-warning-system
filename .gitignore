@@ -1,9 +1,21 @@
-
 # 編譯產物
 build*/
 
-# macOS
-.DS_Store
-
-# T13：Wi-Fi 帳密與 broker 位址（範本 firmware/comm_secrets.example.h 要 commit）
+# Wi-Fi 帳密與 broker 位址（範本：firmware/comm_secrets.example.h）
 firmware/comm_secrets.h
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# 模擬器的執行紀錄與分析輸出
+simulator/logs/
+
+# 編輯器與系統
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

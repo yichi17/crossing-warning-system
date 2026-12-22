@@ -1,4 +1,4 @@
-"""P5：VID 尋找、SerialTransport、斷線重連、重連後重送 IR。"""
+"""VID 尋找、SerialTransport、斷線重連、重連後重送 IR。"""
 import csv
 import queue
 import time
