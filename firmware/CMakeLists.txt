@@ -32,7 +32,7 @@ add_library(crossing_core STATIC
 )
 target_include_directories(crossing_core PUBLIC
   ${CMAKE_CURRENT_LIST_DIR}/src/core
-  ${CMAKE_CURRENT_LIST_DIR}          # events.h、hw_io.h
+  ${CMAKE_CURRENT_LIST_DIR}/include  # 共用介面 events.h、hw_io.h
 )
 target_compile_options(crossing_core PRIVATE -Wall -Wextra -Wpedantic)
 
@@ -44,15 +44,15 @@ add_executable(crossing
   src/rtos/event_queue.c             # 事件佇列與投遞函式
   src/rtos/safety.c                  # SafetyTask 與 watchdog
   src/rtos/comm.c                    # CommTask：Wi-Fi + MQTT
-  hw_io.c                            # 實體元件驅動
-  sim_link.c                         # 模擬器序列埠通訊
+  src/hal/hw_io.c                    # 實體元件驅動
+  src/hal/sim_link.c                 # 模擬器序列埠通訊
 )
 target_include_directories(crossing PRIVATE
   ${CMAKE_CURRENT_LIST_DIR}/src/rtos # FreeRTOSConfig.h
-  ${CMAKE_CURRENT_LIST_DIR}
+  ${CMAKE_CURRENT_LIST_DIR}/include  # events.h、hw_io.h、sim_link.h
 )
 # 只對本專案的檔案開警告；SDK 與 FreeRTOS 的原始碼不受影響
-set_source_files_properties(src/rtos/main.c src/rtos/out.c src/rtos/tasks.c src/rtos/event_queue.c src/rtos/safety.c src/rtos/comm.c hw_io.c sim_link.c
+set_source_files_properties(src/rtos/main.c src/rtos/out.c src/rtos/tasks.c src/rtos/event_queue.c src/rtos/safety.c src/rtos/comm.c src/hal/hw_io.c src/hal/sim_link.c
   PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra")
 target_link_libraries(crossing PRIVATE
   crossing_core
@@ -105,9 +105,9 @@ pico_add_extra_outputs(crossing)     # 產生 crossing.uf2、.hex、.bin、.dis
 # 產出 build/crossing_hwtest.uf2；依序驅動每個元件並從 USB 序列埠說明應看到的結果
 add_executable(crossing_hwtest
   src/hwtest/hwtest_main.c
-  hw_io.c
+  src/hal/hw_io.c
 )
-target_include_directories(crossing_hwtest PRIVATE ${CMAKE_CURRENT_LIST_DIR})
+target_include_directories(crossing_hwtest PRIVATE ${CMAKE_CURRENT_LIST_DIR}/include)
 set_source_files_properties(src/hwtest/hwtest_main.c
   PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra")
 target_link_libraries(crossing_hwtest PRIVATE

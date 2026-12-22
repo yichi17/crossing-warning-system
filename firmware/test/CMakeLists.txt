@@ -29,7 +29,7 @@ function(crossing_add_test name)
   add_executable(${name} ${CMAKE_CURRENT_SOURCE_DIR}/${name}.c ${CORE_SOURCES})
   target_include_directories(${name} PRIVATE
     ${FIRMWARE_DIR}/src/core
-    ${FIRMWARE_DIR}             # 共用介面 events.h、hw_io.h
+    ${FIRMWARE_DIR}/include     # 共用介面 events.h、hw_io.h
   )
   target_compile_options(${name} PRIVATE -Wall -Wextra -Wpedantic)
   target_link_libraries(${name} PRIVATE unity)
@@ -52,11 +52,11 @@ crossing_add_test(test_comm_backoff)
 add_executable(test_sim_link
   ${CMAKE_CURRENT_SOURCE_DIR}/test_sim_link.c
   ${CMAKE_CURRENT_SOURCE_DIR}/stubs/pico_stub.c
-  ${FIRMWARE_DIR}/sim_link.c
+  ${FIRMWARE_DIR}/src/hal/sim_link.c
 )
 target_include_directories(test_sim_link PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/stubs
-  ${FIRMWARE_DIR}
+  ${FIRMWARE_DIR}/include
 )
 target_compile_options(test_sim_link PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(test_sim_link PRIVATE unity)
@@ -70,7 +70,7 @@ add_executable(test_out
   ${CMAKE_CURRENT_SOURCE_DIR}/stubs/hw_io_fake.c
   ${CMAKE_CURRENT_SOURCE_DIR}/stubs/freertos/freertos_stub.c
   ${FIRMWARE_DIR}/src/rtos/out.c
-  ${FIRMWARE_DIR}/sim_link.c
+  ${FIRMWARE_DIR}/src/hal/sim_link.c
   ${CORE_SOURCES}
 )
 target_include_directories(test_out PRIVATE
@@ -78,7 +78,7 @@ target_include_directories(test_out PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/stubs/freertos
   ${FIRMWARE_DIR}/src/rtos
   ${FIRMWARE_DIR}/src/core
-  ${FIRMWARE_DIR}
+  ${FIRMWARE_DIR}/include
 )
 target_compile_options(test_out PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(test_out PRIVATE unity)

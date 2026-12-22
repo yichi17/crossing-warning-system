@@ -1,11 +1,11 @@
-"""measure.py的單元測試：python3 -m unittest tools/test_measure.py"""
+"""measure.py 的單元測試：python3 -m unittest tools/tests/test_measure.py"""
 import csv
 import io
 import os
 import sys
 import unittest
 
-sys.path.insert(0, os.path.dirname(__file__))
+sys.path[:0] = [os.path.dirname(__file__), os.path.join(os.path.dirname(__file__), "..")]
 import measure as ms  # noqa: E402
 from test_demo_check import Builder, button, manual, normal  # noqa: E402
 

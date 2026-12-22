@@ -6,11 +6,13 @@
 - `firmware/`：Pico 2 W 韌體，C + Pico SDK + FreeRTOS-Kernel
   - `firmware/src/core/`：純 C 邏輯（狀態機、受困判定、逾時偵測），可在電腦上測試
   - `firmware/src/rtos/`：FreeRTOS tasks、輸出層、safety、MQTT
-  - `firmware/hw_io.c`：實體元件驅動；`firmware/sim_link.c`／`.h`：模擬器序列埠通訊
+  - `firmware/src/hal/`：實體元件驅動 `hw_io.c`、模擬器序列埠通訊 `sim_link.c`
+  - `firmware/src/hwtest/`：接線測試韌體
+  - `firmware/include/`：共用標頭 `events.h`、`hw_io.h`、`sim_link.h`
   - `firmware/test/`：電腦端單元測試
 - `simulator/`：電腦端模擬器（Python）
 - `tools/`：實機情境測試、紀錄檢查與延遲量測
-- 共用介面：`docs/protocol.md`、`firmware/events.h`、`firmware/hw_io.h`
+- 共用介面：`docs/protocol.md`、`firmware/include/events.h`、`firmware/include/hw_io.h`
 - 文件：`docs/architecture.md`（架構）、`docs/requirements.md`（需求）、`docs/design.md`（設計）、`docs/hardware.md`（接線）、`docs/demo.md`（Demo 與量測流程）、`docs/results/`（量測結果）
 
 ## 指令
@@ -18,7 +20,7 @@
   `cmake -S firmware/test -B build-host && cmake --build build-host && ctest --test-dir build-host --output-on-failure`
 - 只跑單一測試：`ctest --test-dir build-host -R <測試名稱> --output-on-failure`
 - 模擬器測試：`cd simulator && .venv/bin/python -m pytest -q`
-- tools 測試：`python3 -m unittest discover -s tools -p 'test_*.py'`
+- tools 測試：`python3 -m unittest discover -s tools/tests`
 - 韌體編譯（需設定 `PICO_SDK_PATH`、`FREERTOS_KERNEL_PATH`）：
   `cmake -S firmware -B build -DPICO_BOARD=pico2_w && cmake --build build`
 - 產出的燒錄檔：`build/crossing.uf2`

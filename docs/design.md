@@ -11,7 +11,7 @@
 └───────────────┬──────────────────────┬─────────────────┘
                 │ 呼叫                  │ 呼叫
 ┌───────────────▼──────────┐  ┌───────▼─────────────────┐
-│ core/（純 C、電腦可測）    │  │ I/O 層                  │
+│ core/（純 C、電腦可測）    │  │ hal/                    │
 │ crossing_fsm             │  │ hw_io    → 實體元件      │
 │ obstacle_filter          │  │ sim_link → USB 序列埠    │
 │ tof_monitor              │  └─────────────────────────┘
@@ -260,7 +260,7 @@ uint32_t comm_backoff_next(comm_backoff_t *b);   /* 1 s、2 s、4 s…，最多 
 
 - `firmware/CMakeLists.txt` 使用 `pico_sdk_import.cmake`（取自 Pico SDK 2.2.0 `external/`）與 `FreeRTOS_Kernel_import.cmake`（取自 raspberrypi/FreeRTOS-Kernel 的 `portable/ThirdParty/GCC/RP2350_ARM_NTZ/`）；兩者分別讀取 `PICO_SDK_PATH`、`FREERTOS_KERNEL_PATH`。`PICO_BOARD=pico2_w`；啟用 USB stdio、關閉 UART stdio。
 - FreeRTOS 以**單核**（`configNUMBER_OF_CORES 1`）執行，heap_4、tick 1 ms；啟用堆疊溢位與記憶體不足 hook（印出 `LOG,FATAL,…` 後 `panic()`）。
-- `src/core/` 編成靜態函式庫 `crossing_core`，與電腦端測試使用同一批檔案；`hw_io.c`、`sim_link.c` 與 `src/rtos/` 編進執行檔 `crossing`。
+- `src/core/` 編成靜態函式庫 `crossing_core`，與電腦端測試使用同一批檔案；`src/hal/` 與 `src/rtos/` 編進執行檔 `crossing`。
 - 板載 LED 與 Wi-Fi 經 CYW43 控制，連結 `pico_cyw43_arch_lwip_sys_freertos` 與 `pico_lwip_mqtt`；`cyw43_arch_init()` 須在排程器啟動後於 task 內呼叫。
 
 | CMake 選項 | 預設 | 用途 |
@@ -370,11 +370,11 @@ void sim_link_send_evt(const char *name, uint64_t t_us);
 firmware/
 ├─ CMakeLists.txt
 ├─ pico_sdk_import.cmake、FreeRTOS_Kernel_import.cmake   建置匯入檔
-├─ events.h、hw_io.h          共用介面
-├─ hw_io.c、sim_link.c/.h     實體元件驅動、模擬器序列埠通訊
 ├─ comm_secrets.example.h     Wi-Fi／broker 設定範本
+├─ include/                   共用標頭：events.h、hw_io.h、sim_link.h
 ├─ src/
 │  ├─ core/                   純 C 邏輯與參數（config.h）
+│  ├─ hal/                    實體元件驅動 hw_io.c、模擬器序列埠通訊 sim_link.c
 │  ├─ rtos/                   main、tasks、輸出層、safety、comm、FreeRTOS 與 lwIP 設定
 │  └─ hwtest/                 接線測試韌體 crossing_hwtest
 └─ test/                      電腦端單元測試與替身（stubs/）

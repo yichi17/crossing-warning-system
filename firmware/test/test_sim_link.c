@@ -1,5 +1,5 @@
 /*
- * sim_link 單元測試（firmware/sim_link.c）
+ * sim_link 單元測試（firmware/src/hal/sim_link.c）
  * 依 docs/protocol.md 第一節檢查序列埠訊息的解析與送出格式。
  * Pico SDK 由 firmware/test/stubs/ 的替身提供。
  */
