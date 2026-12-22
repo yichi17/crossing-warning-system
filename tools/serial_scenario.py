@@ -74,7 +74,7 @@ TOF_PERIOD = 0.05   # 與模擬器相同：每 50 ms 一筆
 TOF_NO_CAR = 8190   # 無車時的讀值
 TOF_NOISE_SIGMA = 5  # 與模擬器相同的雜訊
 
-# 受困判定（必須與 firmware/src/core/config.h 相同；test_serial_scenario.py 會比對）
+# 受困判定（必須與 firmware/src/core/config.h 相同；tests/test_serial_scenario.py 會比對）
 OBSTACLE_THRESHOLD_MM = 300  # 受困：連續 N 筆 <  此值
 OBSTACLE_CLEAR_MM = 320      # 解除：連續 N 筆 >= 此值
 OBSTACLE_CONFIRM_N = 3

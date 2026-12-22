@@ -1,6 +1,6 @@
 # 硬體與接線
 
-腳位定義以 `firmware/hw_io.h` 為準。接好線後，可燒錄 `build/crossing_hwtest.uf2` 逐一驅動每個元件，確認接線正確。
+腳位定義以 `firmware/include/hw_io.h` 為準。接好線後，可燒錄 `build/crossing_hwtest.uf2` 逐一驅動每個元件，確認接線正確。
 
 ## 材料清單
 

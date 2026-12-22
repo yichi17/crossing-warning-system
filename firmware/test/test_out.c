@@ -3,7 +3,7 @@
  *
  * 替身：FreeRTOS mutex 與排程器狀態（stubs/freertos/）、hw_io（stubs/hw_io_fake.c）、
  *       Pico SDK 的 printf／getchar（stubs/pico_stub.c）。
- * sim_link 使用真實版本（firmware/sim_link.c），
+ * sim_link 使用真實版本（firmware/src/hal/sim_link.c），
  * 因此這裡檢查的是實際會送到序列埠的字串。
  */
 #include <string.h>

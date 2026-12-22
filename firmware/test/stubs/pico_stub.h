@@ -1,7 +1,7 @@
 /*
  * pico_stub.h — 電腦端測試用的 Pico SDK 替身控制介面
  *
- * 讓 firmware/sim_link.c 不經修改即可在電腦上編譯與測試：
+ * 讓 firmware/src/hal/sim_link.c 不經修改即可在電腦上編譯與測試：
  *   - time_us_64()          回傳 stub_set_time_us() 設定的時間
  *   - getchar_timeout_us()  依序讀取 stub_set_input() 提供的字串，讀完回 PICO_ERROR_TIMEOUT
  *   - printf                寫入緩衝區，可用 stub_output() 讀出、stub_clear_output() 清除；

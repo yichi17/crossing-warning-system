@@ -1,9 +1,9 @@
-"""demo_check.py 的單元測試（只用標準函式庫）：python3 -m unittest tools/test_demo_check.py"""
+"""demo_check.py 的單元測試（只用標準函式庫）：python3 -m unittest tools/tests/test_demo_check.py"""
 import os
 import sys
 import unittest
 
-sys.path.insert(0, os.path.dirname(__file__))
+sys.path[:0] = [os.path.dirname(__file__), os.path.join(os.path.dirname(__file__), "..")]
 import demo_check as dc  # noqa: E402
 
 MS = 1000

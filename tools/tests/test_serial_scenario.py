@@ -1,5 +1,5 @@
 """serial_scenario.py 不需實機部分的單元測試（只用標準函式庫）：
-python3 -m unittest tools/test_serial_scenario.py
+python3 -m unittest tools/tests/test_serial_scenario.py
 
 demo2b（遲滯區間的實機驗證）用固定種子的雜訊讀值；這裡確認：
   - 序列可重現、符合模擬器的雜訊模型；
@@ -14,10 +14,10 @@ import sys
 import unittest
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(__file__))
+sys.path[:0] = [os.path.dirname(__file__), os.path.join(os.path.dirname(__file__), "..")]
 import serial_scenario as ss  # noqa: E402
 
-CONFIG_H = os.path.join(os.path.dirname(__file__), "..", "firmware", "src", "core", "config.h")
+CONFIG_H = os.path.join(os.path.dirname(__file__), "..", "..", "firmware", "src", "core", "config.h")
 
 
 def filter_events(series, threshold, clear, n=3, present=False):
