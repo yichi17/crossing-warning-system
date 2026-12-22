@@ -4,6 +4,8 @@
 
 訊息格式以 [docs/protocol.md](../docs/protocol.md) 為準，其中第四節記錄本模擬器的場景幾何與時序，修改 `config.py` 時須同步更新。
 
+![情境 1：列車通過平交道（以假 Pico 執行）](../docs/images/simulator-crossing.png)
+
 ## 安裝
 
 需要 Python 3.10 以上（建議 3.12）。
