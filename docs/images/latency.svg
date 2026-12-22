@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 300" role="img" aria-label="三項延遲的逐筆分布與平均值" font-family="-apple-system, 'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', sans-serif">
+<rect width="760" height="300" fill="#ffffff"/>
+<text x="20" y="28" font-size="16" font-weight="600" fill="#191919">韌體反應延遲：每一筆都在 6 ms 以內</text>
+<text x="20" y="48" font-size="12" fill="#666666">每點為一筆量測，直線為平均值；包含 USB 傳輸時間</text>
+<line x1="190.0" y1="64" x2="190.0" y2="242" stroke="#e6e6e6"/>
+<text x="190.0" y="260" font-size="12" fill="#666666" text-anchor="middle">0</text>
+<line x1="273.3" y1="64" x2="273.3" y2="242" stroke="#e6e6e6"/>
+<text x="273.3" y="260" font-size="12" fill="#666666" text-anchor="middle">1</text>
+<line x1="356.7" y1="64" x2="356.7" y2="242" stroke="#e6e6e6"/>
+<text x="356.7" y="260" font-size="12" fill="#666666" text-anchor="middle">2</text>
+<line x1="440.0" y1="64" x2="440.0" y2="242" stroke="#e6e6e6"/>
+<text x="440.0" y="260" font-size="12" fill="#666666" text-anchor="middle">3</text>
+<line x1="523.3" y1="64" x2="523.3" y2="242" stroke="#e6e6e6"/>
+<text x="523.3" y="260" font-size="12" fill="#666666" text-anchor="middle">4</text>
+<line x1="606.7" y1="64" x2="606.7" y2="242" stroke="#e6e6e6"/>
+<text x="606.7" y="260" font-size="12" fill="#666666" text-anchor="middle">5</text>
+<line x1="690.0" y1="64" x2="690.0" y2="242" stroke="#e6e6e6"/>
+<text x="690.0" y="260" font-size="12" fill="#666666" text-anchor="middle">6</text>
+<text x="440.0" y="280" font-size="12" fill="#666666" text-anchor="middle">延遲（ms）</text>
+<text x="174" y="91.0" font-size="14" fill="#191919" text-anchor="end">警示啟動</text><text x="174" y="108.0" font-size="12" fill="#666666" text-anchor="end">29 筆</text>
+<circle cx="299.9" cy="93.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="319.6" cy="93.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="322.8" cy="84.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="332.6" cy="93.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="335.5" cy="84.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="336.0" cy="102.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="337.4" cy="75.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="341.3" cy="111.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="353.5" cy="93.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="355.3" cy="84.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="361.8" cy="102.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="362.8" cy="93.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="368.7" cy="84.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="369.9" cy="75.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="370.6" cy="111.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="378.0" cy="93.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="386.5" cy="84.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="389.0" cy="93.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="390.5" cy="102.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="390.9" cy="75.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="398.2" cy="93.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="404.9" cy="84.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="439.8" cy="93.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="452.4" cy="93.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="462.5" cy="93.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="468.1" cy="84.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="479.3" cy="93.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="482.4" cy="84.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="545.9" cy="93.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<line x1="387.5" y1="67.0" x2="387.5" y2="119.0" stroke="#191919" stroke-width="2"/>
+<text x="700" y="98.0" font-size="13" fill="#191919">2.37 ms</text>
+<text x="174" y="149.0" font-size="14" fill="#191919" text-anchor="end">受困偵測處理</text><text x="174" y="166.0" font-size="12" fill="#666666" text-anchor="end">10 筆</text>
+<circle cx="297.8" cy="151.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="326.8" cy="151.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="334.2" cy="142.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="340.7" cy="151.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="349.8" cy="151.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="367.7" cy="151.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="383.7" cy="151.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="401.6" cy="151.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="495.8" cy="151.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="659.8" cy="151.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<line x1="395.8" y1="125.0" x2="395.8" y2="177.0" stroke="#191919" stroke-width="2"/>
+<text x="700" y="156.0" font-size="13" fill="#191919">2.47 ms</text>
+<text x="174" y="207.0" font-size="14" fill="#191919" text-anchor="end">緊急事件搶占</text><text x="174" y="224.0" font-size="12" fill="#666666" text-anchor="end">10 筆</text>
+<circle cx="314.0" cy="209.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="334.6" cy="209.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="334.8" cy="200.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="339.4" cy="218.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="355.1" cy="209.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="355.4" cy="200.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="370.8" cy="209.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="372.3" cy="200.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="372.6" cy="218.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<circle cx="552.4" cy="209.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<line x1="370.1" y1="183.0" x2="370.1" y2="235.0" stroke="#191919" stroke-width="2"/>
+<text x="700" y="214.0" font-size="13" fill="#191919">2.16 ms</text>
+<text x="700" y="58" font-size="12" fill="#666666">平均</text></svg>
